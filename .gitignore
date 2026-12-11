@@ -1,0 +1,17 @@
+# Config & secrets
+config/
+/config*
+.env
+.env.*
+.local.env
+
+# Claude Code
+.claude/pics/
+.claude/.pics/
+.claude/.tmp/
+.claude/settings.local.json
+
+# Tool artifacts
+.playwright-mcp/
+.remember/
+todo.txt
