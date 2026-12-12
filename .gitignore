@@ -5,13 +5,39 @@ config/
 .env.*
 .local.env
 
+# Key material
+*.pem
+*.key
+*.p12
+*.pfx
+
 # Claude Code
 .claude/pics/
 .claude/.pics/
 .claude/.tmp/
 .claude/settings.local.json
+.claude/worktrees/
+.claude/specs
 
 # Tool artifacts
 .playwright-mcp/
 .remember/
 todo.txt
+
+node_modules/
+dist/
+docs/*
+.Codex/.tmp/
+.Codex/.pics/
+
+# Logs, coverage, build caches
+*.log
+npm-debug.log*
+coverage/
+*.tsbuildinfo
+
+# OS and editor junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

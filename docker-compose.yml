@@ -1,0 +1,25 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PORT}:${PORT}"
+    env_file:
+      - path: .env
+      - path: .env.local
+        required: false
+    environment:
+      HOST: 0.0.0.0
+      NODE_ENV: production
+      MODEL_LINEUP_PATH: /data/model-lineup.json
+    volumes:
+      - lineup-data:/data
+      - ./config:/app/config:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  lineup-data:

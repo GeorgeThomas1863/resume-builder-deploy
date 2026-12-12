@@ -1,0 +1,12 @@
+.local.env
+.env
+.env.*
+node_modules
+.git
+.claude
+tests
+config
+dist
+*.log
+.Codex
+docs

@@ -1,0 +1,165 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { saveStoredResume } from "../../src/client/resume-input.ts";
+import { submitResume } from "../../src/client/submit.ts";
+import { displayLoading, displayResult, removeLoading } from "../../src/client/loading.ts";
+import { buildResumeDocx } from "../../src/client/resume-docx.ts";
+import { applyDocxMetadata } from "../../src/client/docx-metadata.ts";
+import { downloadBlob } from "../../src/client/download.ts";
+
+vi.mock("../../src/client/resume-docx.ts", () => ({ buildResumeDocx: vi.fn() }));
+vi.mock("../../src/client/download.ts", () => ({ downloadBlob: vi.fn() }));
+vi.mock("../../src/client/docx-metadata.ts", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../src/client/docx-metadata.ts")>();
+  return { ...original, applyDocxMetadata: vi.fn() };
+});
+
+const resume = { name: "Alex Test", contact: [], summary: "", experience: [], education: [], skills: [], targetCompany: "Example", targetTitle: "Engineer" };
+let fetchMock: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  document.body.replaceChildren();
+  localStorage.clear();
+  buildControls();
+  fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("alert", vi.fn());
+  vi.mocked(buildResumeDocx).mockResolvedValue(new Blob(["document"]));
+  vi.mocked(applyDocxMetadata).mockImplementation(async (blob) => blob);
+});
+
+afterEach(() => {
+  removeLoading();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+describe("browser submission", () => {
+  it("posts resume text as JSON and downloads the generated Word file", async () => {
+    saveStoredResume({ fileName: "source.docx", text: "Stored resume text" });
+    fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume }));
+    fetchMock.mockResolvedValueOnce(Response.json({ coreXml: null, appXml: null }));
+    await submitResume();
+    const [route, options] = fetchMock.mock.calls[0]!;
+    expect(route).toBe("/submit");
+    expect(options.headers).toEqual({ "Content-Type": "application/json" });
+    expect(JSON.parse(options.body)).toEqual({ resumeText: "Stored resume text", jobInput: "Job description", aiType: "chatgpt", modelType: "gpt-6.1-terra", screenerAiType: "chatgpt", screenerModelType: "gpt-6.2-sol", serviceTier: "priority", maxTokens: 50000, temperature: 1, verbose: true });
+    expect(buildResumeDocx).toHaveBeenCalledWith(resume, true);
+    expect(applyDocxMetadata).toHaveBeenCalledWith(expect.any(Blob), { template: { coreXml: null, appXml: null }, editingMinutes: null, authorName: "Alex Test" });
+    expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), expect.stringMatching(/^Example_Engineer_Resume_Test_\w{3}\d{4}\.docx$/));
+    expect(document.getElementById("run-result-message")?.textContent).toMatch(/^Success — downloaded Example_/);
+  });
+
+  it("still downloads when the metadata template cannot be loaded", async () => {
+    saveStoredResume({ fileName: "source.docx", text: "Stored resume text" });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume }));
+    fetchMock.mockResolvedValueOnce(Response.json({ success: false, error: "Not authenticated" }, { status: 401 }));
+    await submitResume();
+    expect(applyDocxMetadata).toHaveBeenCalledWith(expect.any(Blob), { template: { coreXml: null, appXml: null }, editingMinutes: null, authorName: "Alex Test" });
+    expect(downloadBlob).toHaveBeenCalledOnce();
+    expect(document.getElementById("run-result-message")?.textContent).toMatch(/^Success — downloaded /);
+  });
+
+  it("ignores a second submit while a run is in progress", async () => {
+    saveStoredResume({ fileName: "source.docx", text: "Stored resume text" });
+    fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume }));
+    fetchMock.mockResolvedValueOnce(Response.json({ coreXml: null, appXml: null }));
+    const first = submitResume();
+    await submitResume();
+    await first;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0]![0]).toBe("/submit");
+    expect(downloadBlob).toHaveBeenCalledOnce();
+  });
+
+  it("validates job description before editing time or stored resume", async () => {
+    setValue("paste-job-input", "  ");
+    setValue("editing-minutes-input", "invalid");
+    await submitResume();
+    expect(alert).toHaveBeenCalledWith("You forgot to input a job description. Please paste it in the big stupid box and try again.");
+    expect(document.getElementById("loading-overlay")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("shows editing validation before checking for a stored resume", async () => {
+    setValue("editing-minutes-input", "-1");
+    await submitResume();
+    expect(document.getElementById("run-result-message")?.textContent).toBe('Editing Time (min) must be "auto" or a non-negative whole number.');
+    expect(alert).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("alerts when there is no stored resume", async () => {
+    await submitResume();
+    expect(alert).toHaveBeenCalledWith("You forgot to upload a resume. Please upload a resume and try again.");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["network", "Run failed: could not reach the server"],
+    ["server", "Run failed: server error (503)"],
+    ["error", "Provider unavailable"],
+    ["invalid", "Resume build failed"],
+    ["build", "Resume build failed: broken document"],
+  ])("shows the expected %s failure", async (failure, message) => {
+    saveStoredResume({ fileName: "source.pdf", text: "resume" });
+    configureFailure(failure);
+    await submitResume();
+    expect(document.getElementById("run-result-message")?.textContent).toBe(message);
+    expect(downloadBlob).not.toHaveBeenCalled();
+  });
+});
+
+describe("loading overlay", () => {
+  it("shows RB's loading message and safely renders result text", () => {
+    displayLoading();
+    expect(document.querySelector(".loading-text")?.textContent).toBe("Processing your garbage, should take 30-60 seconds, inshaAllah");
+    displayResult("<img src=x onerror=alert(1)>", false);
+    expect(document.querySelector("#run-result-message img")).toBeNull();
+    vi.advanceTimersByTime(15000);
+    expect(document.getElementById("loading-overlay")?.classList.contains("active")).toBe(true);
+    (document.querySelector(".run-result-ok-btn") as HTMLButtonElement).click();
+    expect(document.getElementById("loading-overlay")?.classList.contains("active")).toBe(false);
+  });
+
+  it("dismisses success after fifteen seconds and resets the next loading state", () => {
+    displayResult("Success", true);
+    vi.advanceTimersByTime(14999);
+    expect(document.getElementById("loading-overlay")?.classList.contains("active")).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(document.getElementById("loading-overlay")?.classList.contains("active")).toBe(false);
+    displayLoading();
+    expect(document.getElementById("loading-overlay")?.classList.contains("result-mode")).toBe(false);
+  });
+});
+
+function configureFailure(failure: string): void {
+  if (failure === "network") fetchMock.mockRejectedValueOnce(new Error("offline"));
+  if (failure === "server") fetchMock.mockResolvedValueOnce(new Response("not JSON", { status: 503 }));
+  if (failure === "error") fetchMock.mockResolvedValueOnce(Response.json({ error: "Provider unavailable" }, { status: 500 }));
+  if (failure === "invalid") fetchMock.mockResolvedValueOnce(Response.json({ success: false }));
+  if (failure !== "build") return;
+  fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume }));
+  vi.mocked(buildResumeDocx).mockRejectedValueOnce(new Error("broken document"));
+}
+
+function buildControls(): void {
+  const values = { "paste-job-input": "Job description", "editing-minutes-input": "auto", "ai-type-select": "chatgpt", "model-select": "gpt-6.1-terra", "screener-ai-type-select": "chatgpt", "screener-model-select": "gpt-6.2-sol", "priority-select": "priority", "max-tokens-input": "50000", "temperature-input": "1" };
+  for (const [id, value] of Object.entries(values)) {
+    const input = document.createElement("input");
+    input.id = id;
+    input.value = value;
+    document.body.append(input);
+  }
+  const verbose = document.createElement("input");
+  verbose.id = "verbose-checkbox";
+  verbose.type = "checkbox";
+  verbose.checked = true;
+  document.body.append(verbose);
+}
+
+function setValue(id: string, value: string): void {
+  (document.getElementById(id) as HTMLInputElement).value = value;
+}

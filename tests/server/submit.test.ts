@@ -1,0 +1,106 @@
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import type { Server } from "node:http";
+import { loadConfig } from "../../src/server/config.ts";
+import { createApp } from "../../src/server/create-app.ts";
+import { generateResume } from "../../src/server/pipeline.ts";
+
+vi.mock("../../src/server/pipeline.ts", async importOriginal => ({ ...await importOriginal<typeof import("../../src/server/pipeline.ts")>(), generateResume: vi.fn() }));
+const valid = { jobInput: "Job", resumeText: "PRIVATE RESUME CONTENT", aiType: "chatgpt", modelType: "gpt-5.4-nano", serviceTier: "default", maxTokens: 1000, temperature: 1, verbose: false };
+let server: Server;
+let base: string;
+let cookie: string;
+
+beforeAll(async () => {
+  const app = createApp(loadConfig({ PORT: "3999", SESSION_SECRET: "test", PW: "site", ADMIN_PW: "admin", MODEL_LINEUP_PATH: ".Codex/.tmp/absent-lineup.json" }));
+  server = app.listen(0, "127.0.0.1");
+  await new Promise<void>(resolve => server.once("listening", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing test address");
+  base = `http://127.0.0.1:${address.port}`;
+  const login = await fetch(base + "/site-auth-route", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pw: "site" }) });
+  cookie = login.headers.get("set-cookie")!.split(";")[0]!;
+});
+afterAll(() => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())));
+beforeEach(() => vi.clearAllMocks());
+
+const cases: [Record<string, unknown>, string][] = [
+  [{ jobInput: " " }, "jobInput is required"],
+  [{ resumeText: null }, "resumeText is required"],
+  [{ aiType: "other" }, "aiType must be chatgpt, claude or local"],
+  [{ screenerAiType: "other" }, "screenerAiType must be chatgpt, claude or local"],
+  [{ modelType: " " }, "modelType is required"],
+  [{ modelType: "unknown" }, "modelType is not an offered model"],
+  [{ screenerModelType: " " }, "screenerModelType is required"],
+  [{ screenerModelType: "unknown" }, "screenerModelType is not an offered model"],
+  [{ serviceTier: "turbo" }, "serviceTier must be priority, default or flex"],
+  [{ maxTokens: 2000000 }, "maxTokens must be an integer from 1000 to 1000000"],
+  [{ maxTokens: 1000.5 }, "maxTokens must be an integer from 1000 to 1000000"],
+  [{ maxTokens: "1000" }, "maxTokens must be an integer from 1000 to 1000000"],
+  [{ temperature: 3 }, "temperature must be a number from 0 to 2"],
+  [{ temperature: null }, "temperature must be a number from 0 to 2"],
+];
+it.each(cases)("rejects %j with %s", async (patch, error) => {
+  const response = await submit(patch);
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({ success: false, error });
+  expect(generateResume).not.toHaveBeenCalled();
+});
+it("returns the resume and defaults screener fields", async () => {
+  const logs = [vi.spyOn(console, "log"), vi.spyOn(console, "warn"), vi.spyOn(console, "error")];
+  vi.mocked(generateResume).mockResolvedValueOnce({ name: "Test" } as never);
+  const response = await submit({});
+  expect(await response.json()).toEqual({ success: true, resume: { name: "Test" } });
+  expect(generateResume).toHaveBeenCalledWith({ ...valid, screenerAiType: valid.aiType, screenerModelType: valid.modelType });
+  for (const log of logs) {
+    expect(JSON.stringify(log.mock.calls)).not.toContain(valid.resumeText);
+    log.mockRestore();
+  }
+});
+it("returns failure detail without logging private input echoed by an error", async () => {
+  const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.mocked(generateResume).mockRejectedValueOnce(new Error(`provider failed: ${valid.resumeText}`));
+  const response = await submit({});
+  expect(response.status).toBe(500);
+  expect(await response.json()).toEqual({ success: false, error: "Failed to generate resume: provider failed: [resumeText]" });
+  expect(JSON.stringify(spy.mock.calls)).not.toContain(valid.resumeText);
+  spy.mockRestore();
+});
+it.each(["escaped", "partial", "custom-name"])("logs safe diagnostics for %s provider errors", async variant => {
+  const resumeText = 'Private Person\nEmail: private@example.test\nRole: "Engineer"';
+  const echoes = {
+    escaped: JSON.stringify(resumeText),
+    partial: "private@example.test",
+    "custom-name": "provider unavailable",
+  };
+  const error = new Error(`Provider failed: ${echoes[variant as keyof typeof echoes]}`);
+  error.name = variant === "custom-name" ? "ProviderUnavailableError" : "Error";
+  const logs = [vi.spyOn(console, "log").mockImplementation(() => {}), vi.spyOn(console, "warn").mockImplementation(() => {}), vi.spyOn(console, "error").mockImplementation(() => {})];
+  try {
+    vi.mocked(generateResume).mockRejectedValueOnce(error);
+    const response = await submit({ resumeText });
+    expect(response.status).toBe(500);
+    expect(logs[0]!.mock.calls).toEqual([]);
+    expect(logs[1]!.mock.calls).toEqual([]);
+    expect(logs[2]!.mock.calls).toEqual([[`[submit] Failed to generate resume: ${error.name}`]]);
+  } finally {
+    for (const log of logs) log.mockRestore();
+  }
+});
+async function submit(patch: Record<string, unknown>) {
+  return fetch(base + "/submit", { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify({ ...valid, ...patch }) });
+}
+
+it.each([false, true])("logs safe builder diagnostics, status on cause=%s", async onCause => {
+  const error = new TypeError(`chatgpt request failed for gpt-5.4-nano: ${valid.resumeText}`, {
+    cause: onCause ? { status: 503 } : undefined,
+  });
+  if (!onCause) Object.assign(error, { status: 503 });
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    vi.mocked(generateResume).mockRejectedValueOnce(error);
+    expect((await submit({})).status).toBe(500);
+    expect(log).toHaveBeenCalledWith("[submit] Failed to generate resume: TypeError status=503; chatgpt request failed for gpt-5.4-nano");
+  } finally {
+    log.mockRestore();
+  }
+});
