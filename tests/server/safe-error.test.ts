@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { describeSafeFailure } from "../../src/server/safe-error.ts";
 import type { SubmitRequest } from "../../src/shared/resume-types.ts";
 
-const request: SubmitRequest = { resumeText: "PRIVATE_RESUME", jobInput: "PRIVATE_JOB", aiType: "local", modelType: "builder", screenerAiType: "chatgpt", screenerModelType: "screen", serviceTier: "default", maxTokens: 1000, temperature: 1, verbose: false };
+const request: SubmitRequest = { resumeText: "PRIVATE_RESUME", jobInput: "PRIVATE_JOB", aiType: "local", modelType: "builder", screenerAiType: "chatgpt", screenerModelType: "screen", verbose: false };
 
 it("preserves SDK error names without including provider free text", () => {
   const error = new Error(`Provider details: ${request.resumeText} ${request.jobInput}`);

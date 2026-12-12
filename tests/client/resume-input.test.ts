@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Document, Packer, Paragraph } from "docx";
+import JSZip from "jszip";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_UPLOAD_BYTES, STORED_RESUME_TTL_MS } from "../../src/shared/models.ts";
@@ -62,6 +63,28 @@ describe("resume extraction", () => {
     await expect(readResumeFile(file, loadNodePdf)).rejects.toThrowError(/^No text found in this file$/);
   });
 
+  it.each([
+    ["the last editor when it differs from the author", { creator: "Ana Author", lastModifiedBy: "Leo Editor" }, "Leo Editor"],
+    ["the author when there is no last editor", { creator: "Ana Author", lastModifiedBy: " " }, "Ana Author"],
+    ["nobody for the docx library's placeholder name", { creator: "Un-named", lastModifiedBy: "Un-named" }, null],
+    ["nobody when the file has no properties part", null, null],
+  ])("reads a Word upload's name: %s", async (_case, authors, expected) => {
+    const file = createTestFile([await buildDocxWithAuthors(authors)], "authored.docx");
+    expect((await readResumeFile(file)).docxAuthor).toBe(expected);
+  });
+
+  it("reads a Word upload's name whatever prefixes its properties use", async () => {
+    const coreXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+      + '<p:coreProperties xmlns:p="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:d="http://purl.org/dc/elements/1.1/">'
+      + "<d:creator>Ana Author</d:creator><p:lastModifiedBy>Leo Editor</p:lastModifiedBy></p:coreProperties>";
+    const file = createTestFile([await buildDocxWithCoreXml(coreXml)], "prefixed.docx");
+    expect((await readResumeFile(file)).docxAuthor).toBe("Leo Editor");
+  });
+
+  it("records no Word author for a PDF upload", async () => {
+    expect((await readResumeFile(await loadFixture("resume-3-jobs.pdf"), loadNodePdf)).docxAuthor).toBeNull();
+  });
+
   it("keeps PDF line breaks and separates pages by a blank line", async () => {
     const document = await PDFDocument.create();
     const font = await document.embedFont(StandardFonts.Helvetica);
@@ -75,7 +98,7 @@ describe("resume extraction", () => {
 });
 
 describe("stored resume", () => {
-  const resume = { fileName: "resume.docx", text: "Jordan A. Rivera" };
+  const resume = { fileName: "resume.docx", text: "Jordan A. Rivera", docxAuthor: "Leo Editor" };
   beforeEach(() => {
     localStorage.clear();
     vi.useFakeTimers();
@@ -98,6 +121,11 @@ describe("stored resume", () => {
     vi.advanceTimersByTime(1);
     expect(loadStoredResume()).toBeUndefined();
     expect(localStorage.getItem(STORED_RESUME_KEY)).toBeNull();
+  });
+
+  it("loads an entry saved before the Word author was recorded, with no author", () => {
+    localStorage.setItem(STORED_RESUME_KEY, JSON.stringify({ fileName: "old.docx", text: "Old resume", savedAt: Date.now() }));
+    expect(loadStoredResume()).toEqual({ fileName: "old.docx", text: "Old resume", docxAuthor: null });
   });
 
   it("removes an entry saved in the future, such as after the clock moved back", () => {
@@ -126,6 +154,26 @@ describe("stored resume", () => {
 async function loadFixture(name: string): Promise<File> {
   const bytes = await readFile(resolve("tests/fixtures", name));
   return createTestFile([new Uint8Array(bytes)], name) as File;
+}
+
+// null authors removes the properties part entirely
+async function buildDocxWithAuthors(authors: { creator: string; lastModifiedBy: string } | null): Promise<ArrayBuffer> {
+  return buildDocxWithCoreXml(authors === null ? null : buildCoreXml(authors.creator, authors.lastModifiedBy));
+}
+
+// null coreXml removes the properties part entirely
+async function buildDocxWithCoreXml(coreXml: string | null): Promise<ArrayBuffer> {
+  const document = new Document({ sections: [{ children: [new Paragraph("Jordan A. Rivera")] }] });
+  const zip = await JSZip.loadAsync(await Packer.toBuffer(document));
+  if (coreXml === null) zip.remove("docProps/core.xml");
+  else zip.file("docProps/core.xml", coreXml);
+  return zip.generateAsync({ type: "arraybuffer" });
+}
+
+function buildCoreXml(creator: string, lastModifiedBy: string): string {
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    + '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">'
+    + `<dc:creator>${creator}</dc:creator><cp:lastModifiedBy>${lastModifiedBy}</cp:lastModifiedBy></cp:coreProperties>`;
 }
 
 async function loadNodePdf(): Promise<typeof import("pdfjs-dist")> {

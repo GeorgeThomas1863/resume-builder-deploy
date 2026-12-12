@@ -1,4 +1,4 @@
-import { PROVIDERS, SERVICE_TIERS, MAX_TOKENS_RANGE, TEMPERATURE_RANGE, type ModelOption } from "../shared/models.ts";
+import { PROVIDERS, type ModelOption } from "../shared/models.ts";
 import { refreshModelSelects } from "./model-select.ts";
 
 export const EYE_CLOSED_SVG = `<svg id="eye-closed-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-label="pwToggle"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/><path d="M2 2l20 20"/></svg>`;
@@ -8,7 +8,7 @@ const EXPAND_OPTIONS_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="current
 export function buildInputForm(): HTMLElement {
   const wrapper = createElement("div", "input-form-wrapper");
   const content = createElement("div", "input-form-element", "form-element collapse-content");
-  content.append(buildUploadRow(), buildModelRow(false), buildModelRow(true), buildOptionsRow(), buildJobRow(), buildEditingRow(), buildSubmitRow());
+  content.append(buildUploadRow(), buildOptionsRow(), buildJobRow(), buildSubmitRow());
   wrapper.append(buildCollapseCard(content));
   return wrapper;
 }
@@ -51,57 +51,84 @@ function buildUploadRow(): HTMLElement {
   remove.style.display = "none";
   const controls = createElement("div", "", "upload-row-wrapper");
   controls.append(status, remove);
-  row.append(input, buildButton("upload-button", "btn-upload", "Upload your default resume", "upload-button"), controls);
+  const actions = createElement("div", "upload-actions");
+  actions.append(buildButton("upload-button", "btn-upload", "Upload your default resume", "upload-button"), buildOptionsToggle());
+  row.append(input, actions, controls);
   return row;
 }
 
-function buildModelRow(isScreener: boolean): HTMLElement {
-  const row = createElement("li", isScreener ? "screener-select-row" : "builder-select-row", "form-list-item form-row");
-  const providerId = isScreener ? "screener-ai-type-select" : "ai-type-select";
-  const modelId = isScreener ? "screener-model-select" : "model-select";
-  row.append(buildSelectField(isScreener ? "select-screener-ai-div" : "select-ai-div", providerId, isScreener ? "Screener AI" : "First Pass AI", PROVIDERS));
-  row.append(buildSelectField(isScreener ? "select-screener-model-div" : "select-model-div", modelId, isScreener ? "Screener Model" : "Select Model", []));
-  row.append(buildOptionsToggle(!isScreener));
-  return row;
-}
-
-function buildOptionsToggle(isSpacer: boolean): HTMLElement {
-  const field = createElement("div", isSpacer ? "toggle-spacer" : "model-options-toggle", "form-select-half");
-  if (isSpacer) field.setAttribute("aria-hidden", "true");
+function buildOptionsToggle(): HTMLElement {
+  const field = createElement("div", "model-options-toggle");
   const wrapper = createElement("div", "", "toggle-wrapper");
-  if (!isSpacer) wrapper.dataset.label = "modelOptionsToggle";
-  const button = buildButton(isSpacer ? "" : "toggle-button", "model-options-toggle-btn", "", "modelOptionsToggle");
+  wrapper.dataset.label = "modelOptionsToggle";
+  wrapper.title = "Options";
+  const button = buildButton("toggle-button", "model-options-toggle-btn", "", "modelOptionsToggle");
   button.innerHTML = EXPAND_OPTIONS_SVG;
   button.setAttribute("aria-expanded", "false");
-  button.setAttribute("aria-label", "Toggle model options");
-  if (isSpacer) button.tabIndex = -1;
+  button.setAttribute("aria-label", "Options");
   wrapper.append(button);
-  field.append(buildLabel("model-options-select", "Options"), wrapper);
+  field.append(wrapper);
   return field;
 }
 
 function buildOptionsRow(): HTMLElement {
-  const row = createElement("li", "model-options-list-item", "form-list-item form-row hidden");
-  row.append(buildSelectField("priority-div", "priority-select", "Priority", SERVICE_TIERS));
-  row.append(buildNumberField("max-tokens-div", "max-tokens-input", "Max Tokens", MAX_TOKENS_RANGE));
-  row.append(buildNumberField("temperature-div", "temperature-input", "Temp", TEMPERATURE_RANGE));
-  row.append(buildVerboseField());
-  const update = createElement("div", "update-models-div");
-  update.append(buildButton("update-models-button", "btn-update-models", "Update Models", "update-models"));
-  row.append(update);
+  const row = createElement("li", "model-options-list-item", "form-list-item hidden");
+  row.append(buildDocumentGroup(), buildModelsGroup());
   return row;
 }
 
-function buildVerboseField(): HTMLElement {
-  const field = createElement("div", "verbose-checkbox-div", "form-select-half checkbox-wrapper");
-  const container = createElement("div", "", "checkbox-container");
-  const checkbox = createElement("input", "verbose-checkbox", "form-checkbox");
+function buildDocumentGroup(): HTMLElement {
+  const group = buildOptionsGroup("document-options", "Document");
+  group.append(buildSwitchLine("verbose-checkbox-div", "verbose-checkbox", "Verbose Resume (2-Page)"));
+  group.append(buildSwitchLine("author-name-line", "author-name-checkbox", "Inject a Document\nAuthor Name?"));
+  group.append(buildSwitchLine("editing-time-line", "editing-time-checkbox", "Inject a Document\nEditing Time?"), buildEditingMinutesEntry());
+  return group;
+}
+
+function buildModelsGroup(): HTMLElement {
+  const group = buildOptionsGroup("models-options", "Models");
+  group.append(buildModelPair(false), buildModelPair(true), buildButton("update-models-button", "btn-update-models", "Update Models", "update-models"));
+  return group;
+}
+
+function buildModelPair(isScreener: boolean): HTMLElement {
+  const pair = createElement("div", isScreener ? "screener-select-row" : "builder-select-row", "model-pair");
+  const providerId = isScreener ? "screener-ai-type-select" : "ai-type-select";
+  const modelId = isScreener ? "screener-model-select" : "model-select";
+  pair.append(buildSelectField(isScreener ? "select-screener-ai-div" : "select-ai-div", providerId, isScreener ? "Screener AI" : "First Draft AI", PROVIDERS));
+  pair.append(buildSelectField(isScreener ? "select-screener-model-div" : "select-model-div", modelId, isScreener ? "Screener Model" : "Select Model", []));
+  return pair;
+}
+
+function buildOptionsGroup(id: string, title: string): HTMLElement {
+  const group = createElement("div", id, "options-group");
+  const heading = createElement("div", "", "options-heading");
+  heading.textContent = title;
+  group.append(heading);
+  return group;
+}
+
+function buildSwitchLine(lineId: string, checkboxId: string, text: string): HTMLElement {
+  const line = createElement("div", lineId, "option-line");
+  const checkbox = createElement("input", checkboxId, "switch");
   checkbox.type = "checkbox";
   checkbox.checked = true;
-  checkbox.dataset.label = "verbose-checkbox";
-  container.append(checkbox);
-  field.append(buildLabel(checkbox.id, "Verbose Resume (2-Page)"), container);
-  return field;
+  checkbox.setAttribute("role", "switch");
+  line.append(checkbox, buildLabel(checkboxId, text));
+  return line;
+}
+
+function buildEditingMinutesEntry(): HTMLElement {
+  const entry = createElement("div", "editing-minutes-entry", "option-entry");
+  const input = createElement("input", "editing-minutes-input", "form-input");
+  input.type = "text";
+  input.placeholder = "auto";
+  input.value = "auto";
+  input.setAttribute("aria-label", "Document editing time in minutes");
+  const unit = createElement("span", "", "option-unit");
+  unit.textContent = "min";
+  entry.append(input, unit);
+  return entry;
 }
 
 function buildJobRow(): HTMLElement {
@@ -111,18 +138,6 @@ function buildJobRow(): HTMLElement {
   textarea.name = textarea.id;
   textarea.placeholder = "[Paste the ENTIRE job description here]";
   row.append(buildLabel(textarea.id, "Job Description"), textarea);
-  return row;
-}
-
-function buildEditingRow(): HTMLElement {
-  const row = createElement("li", "save-options-list-item", "form-list-item");
-  const field = createElement("div", "editing-minutes-row");
-  const input = createElement("input", "editing-minutes-input", "form-input");
-  input.type = "text";
-  input.placeholder = "auto";
-  input.value = "auto";
-  field.append(buildLabel(input.id, "Editing Time (min)"), input);
-  row.append(field);
   return row;
 }
 
@@ -163,19 +178,6 @@ function buildSelectField(id: string, selectId: string, text: string, options: r
     select.append(option);
   }
   field.append(buildLabel(selectId, text), select);
-  return field;
-}
-
-function buildNumberField(id: string, inputId: string, text: string, range: { min: number; max: number; step: number; default: number }): HTMLElement {
-  const field = createElement("div", id, "form-select-half");
-  const input = createElement("input", inputId, "form-input");
-  input.type = "number";
-  input.min = String(range.min);
-  input.max = String(range.max);
-  input.step = String(range.step);
-  input.value = String(range.default);
-  input.placeholder = input.value;
-  field.append(buildLabel(inputId, text), input);
   return field;
 }
 

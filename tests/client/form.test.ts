@@ -79,6 +79,44 @@ describe("ported form", () => {
     expect(input("model-options-list-item").classList.contains("hidden")).toBe(true);
   });
 
+  it("starts with editing time on and hides the minutes box while it is off", () => {
+    const checkbox = input<HTMLInputElement>("editing-time-checkbox");
+    const entry = input("editing-minutes-entry");
+    expect(checkbox.checked).toBe(true);
+    expect(entry.contains(input("editing-minutes-input"))).toBe(true);
+    expect(entry.classList.contains("invisible")).toBe(false);
+    checkbox.click();
+    expect(entry.classList.contains("invisible")).toBe(true);
+    checkbox.click();
+    expect(entry.classList.contains("invisible")).toBe(false);
+  });
+
+  it("groups document settings and all model choices inside the options panel", () => {
+    const panel = input("model-options-list-item");
+    expect(input("document-options").querySelector(".options-heading")?.textContent).toBe("Document");
+    expect(input("models-options").querySelector(".options-heading")?.textContent).toBe("Models");
+    expect(input("document-options").contains(input("verbose-checkbox"))).toBe(true);
+    for (const id of ["ai-type-select", "model-select", "screener-ai-type-select", "screener-model-select", "update-models-button"]) {
+      expect(input("models-options").contains(input(id))).toBe(true);
+    }
+    expect(panel.contains(input("models-options"))).toBe(true);
+    expect(document.querySelector('label[for="editing-time-checkbox"]')?.textContent).toBe("Inject a Document\nEditing Time?");
+  });
+
+  it("offers the author name switch, on by default, between verbose and editing time", () => {
+    const switches = input("document-options").querySelectorAll<HTMLInputElement>(".switch");
+    expect([...switches].map(control => control.id)).toEqual(["verbose-checkbox", "author-name-checkbox", "editing-time-checkbox"]);
+    expect(input<HTMLInputElement>("author-name-checkbox").checked).toBe(true);
+    expect(document.querySelector('label[for="author-name-checkbox"]')?.textContent).toBe("Inject a Document\nAuthor Name?");
+  });
+
+  it("puts the options toggle beside the upload button", () => {
+    const actions = input("upload-actions");
+    expect(actions.contains(input("upload-button"))).toBe(true);
+    expect(actions.contains(input("model-options-toggle"))).toBe(true);
+    expect(input("toggle-button").getAttribute("aria-label")).toBe("Options");
+  });
+
   it("switches each provider independently", () => {
     const provider = input<HTMLSelectElement>("ai-type-select");
     provider.value = "claude";
@@ -90,7 +128,7 @@ describe("ported form", () => {
 
 describe("browser resume row", () => {
   it("reads locally, saves text, and shows RB success state without a request", async () => {
-    const resume = { fileName: "<resume>.docx", text: "Resume text" };
+    const resume = { fileName: "<resume>.docx", text: "Resume text", docxAuthor: null };
     vi.mocked(readResumeFile).mockResolvedValue(resume);
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
@@ -125,7 +163,7 @@ describe("browser resume row", () => {
   });
 
   it("restores a saved filename on page load", () => {
-    vi.mocked(loadStoredResume).mockReturnValue({ fileName: "saved.pdf", text: "Saved text" });
+    vi.mocked(loadStoredResume).mockReturnValue({ fileName: "saved.pdf", text: "Saved text", docxAuthor: null });
     restoreResumeUpload();
     expect(input("upload-status").textContent).toBe("✓ saved.pdf");
     expect(input("upload-button").textContent).toBe("Change Resume");
@@ -146,7 +184,7 @@ function input<T extends HTMLElement = HTMLElement>(id: string): T {
 }
 
 it("clears the previous resume when its replacement cannot be read", async () => {
-  vi.mocked(loadStoredResume).mockReturnValue({ fileName: "old.pdf", text: "Old resume" });
+  vi.mocked(loadStoredResume).mockReturnValue({ fileName: "old.pdf", text: "Old resume", docxAuthor: null });
   restoreResumeUpload();
   vi.mocked(readResumeFile).mockRejectedValueOnce(new Error("Unreadable file"));
   await readSelectedResume(new File(["bad"], "new.pdf"));
@@ -161,10 +199,10 @@ it.each([false, true])("resets the file input after reading, failure=%s", async 
   Object.defineProperty(fileInput, "value", { configurable: true, writable: true, value: "C:/fakepath/resume.pdf" });
   const file = new File(["data"], "resume.pdf");
   vi.mocked(readResumeFile).mockRejectedValueOnce(new Error("Read failed"));
-  if (!failure) vi.mocked(readResumeFile).mockReset().mockResolvedValue({ fileName: file.name, text: "Resume" });
+  if (!failure) vi.mocked(readResumeFile).mockReset().mockResolvedValue({ fileName: file.name, text: "Resume", docxAuthor: null });
   await readSelectedResume(file);
   expect(fileInput.value).toBe("");
-  vi.mocked(readResumeFile).mockResolvedValueOnce({ fileName: file.name, text: "Resume" });
+  vi.mocked(readResumeFile).mockResolvedValueOnce({ fileName: file.name, text: "Resume", docxAuthor: null });
   Object.defineProperty(fileInput, "files", { value: [file] });
   fileInput.dispatchEvent(new Event("change", { bubbles: true }));
   await vi.waitFor(() => expect(input("upload-status").textContent).toContain(file.name));

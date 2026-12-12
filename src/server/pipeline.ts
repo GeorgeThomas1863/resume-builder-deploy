@@ -1,5 +1,4 @@
 import type { AiResume, SubmitRequest } from "../shared/resume-types.ts";
-import { SCREENER_MIN_TOKENS } from "../shared/models.ts";
 import { buildMessageInput, buildScreenerMessageInput, buildSchema } from "./messages.ts";
 import type { Message } from "./messages.ts";
 import { runSendToAI } from "./ai.ts";
@@ -14,9 +13,9 @@ export async function generateResume(request: SubmitRequest): Promise<AiResume> 
 }
 
 async function buildBuilderRequest(request: SubmitRequest): Promise<AiRequest> {
-  const { resumeText, jobInput, verbose, aiType, modelType, maxTokens, temperature, serviceTier } = request;
+  const { resumeText, jobInput, verbose, aiType, modelType } = request;
   return {
-    aiType, modelType, maxTokens, temperature, serviceTier,
+    aiType, modelType,
     messageInput: await buildMessageInput(resumeText, jobInput, verbose),
     schema: buildSchema(aiType, false, verbose),
   };
@@ -64,10 +63,9 @@ function assertRequiredFields(value: unknown, context: string): asserts value is
 }
 
 async function buildScreenerRequest(request: SubmitRequest, messages: Message[], draftText: string): Promise<AiRequest> {
-  const { screenerAiType, screenerModelType, maxTokens, temperature, serviceTier, verbose } = request;
+  const { screenerAiType, screenerModelType, verbose } = request;
   return {
     aiType: screenerAiType, modelType: screenerModelType,
-    maxTokens: Math.max(maxTokens, SCREENER_MIN_TOKENS), temperature, serviceTier,
     messageInput: await buildScreenerMessageInput(messages, draftText, verbose),
     schema: buildSchema(screenerAiType, true, verbose),
   };

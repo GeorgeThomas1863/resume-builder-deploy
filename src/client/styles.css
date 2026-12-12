@@ -53,6 +53,12 @@ h3 {
   display: none !important;
 }
 
+/* Hidden but still holding its space, so neighbours don't shift */
+.invisible {
+  visibility: hidden;
+  opacity: 0;
+}
+
 /* ++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
 
 /* ----------------------------------- */
@@ -149,77 +155,166 @@ h3 {
   flex-direction: column;
 }
 
-/* screener row is paired with the builder row above it */
-#screener-select-row {
-  padding-top: 0;
+/* Upload button with the Options toggle beside it, both the same height */
+#upload-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 0.75rem;
 }
 
-/* override for toggle */
-#model-options-toggle,
-#toggle-spacer {
-  flex: 0 0 auto; /* Don't grow, don't shrink, use auto width */
-  min-width: fit-content;
+#upload-actions .btn-upload {
+  flex: 1 1 auto;
+  width: auto;
 }
 
-#model-options-toggle .toggle-wrapper,
-#toggle-spacer .toggle-wrapper {
-  width: fit-content;
-  min-width: fit-content;
+#model-options-toggle {
+  display: flex;
+  flex: 0 0 auto;
 }
 
-#toggle-spacer {
-  visibility: hidden;
+#model-options-toggle .toggle-wrapper {
+  display: flex;
+  align-items: center;
 }
 
+/* Two labelled groups: Document only as wide as its settings, Models with the four dropdowns takes the rest */
 #model-options-list-item {
   margin-top: 0.5rem;
   margin-bottom: 0.5rem;
-  /* tighter than .form-row's 1.5rem -- six items in this row need the room */
-  gap: 1rem;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 2rem;
+  row-gap: 1.5rem;
+  align-items: start;
 }
 
-#priority-div {
-  flex: 0 0 40%;
+.options-heading {
+  font-family: "Roboto Condensed", sans-serif;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6b7280;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid #e5e7eb;
+  margin-bottom: 0.75rem;
 }
 
-#max-tokens-div {
-  flex: 0 0 14%;
-}
-
-#temperature-div {
-  min-width: 5rem;
-  flex: 0 0 7%;
-}
-
-#verbose-checkbox-div {
-  flex: 0 0 12%;
-  text-align: center;
-}
-
-
-.checkbox-wrapper {
-  flex: 0 0 auto;
+.option-line {
   display: flex;
-  flex-direction: column;
-  text-align: center;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.25rem;
 }
 
-.checkbox-container {
-  border-radius: 8px;
-  padding: 0.25rem 0;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  min-height: 42px;
+.option-line + .option-line {
+  margin-top: 0.5rem;
 }
 
-.form-checkbox {
-  width: 20px;
-  height: 20px;
+/* Labels break at their own newlines, so a long label stays two short lines
+   instead of widening the Document column and squeezing the model dropdowns */
+.option-line .form-label {
+  margin: 0;
   cursor: pointer;
-  accent-color: #2563a8;
+  white-space: pre-line;
+  line-height: 1.25;
 }
+
+.option-entry {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.25rem;
+  transition: opacity 0.2s, visibility 0.2s;
+}
+
+#editing-minutes-input {
+  width: 5rem;
+  padding: 7px 10px;
+}
+
+.option-unit {
+  font-family: "Inter", sans-serif;
+  font-size: 0.8rem;
+  color: #6b7280;
+}
+
+/* The provider dropdown takes only its longest name; model names ("Meta-Llama 3.1 8B Instruct") get the rest */
+.model-pair {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 0.75rem;
+}
+
+.model-pair + .model-pair {
+  margin-top: 0.75rem;
+}
+
+#models-options .btn-update-models {
+  width: 100%;
+  margin-top: 1rem;
+}
+
+/* A checkbox drawn as an on/off switch */
+.switch {
+  appearance: none;
+  position: relative;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 22px;
+  margin: 0;
+  border-radius: 999px;
+  background: #d1d5db;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: left 0.2s;
+}
+
+.switch:checked {
+  background: #2563a8;
+}
+
+.switch:checked::before {
+  left: 19px;
+}
+
+.switch:focus-visible {
+  outline: 2px solid #2563a8;
+  outline-offset: 2px;
+}
+
+/* The fallback follows the form's own width, which depends on window size, orientation and padding */
+#input-form-element {
+  container-type: inline-size;
+}
+
+/* Below this, the Models dropdowns beside Document would be too narrow for model names */
+@container (max-width: 640px) {
+  #model-options-list-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Two dropdowns side by side would cut off model names this narrow */
+@container (max-width: 400px) {
+  .model-pair {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.75rem;
+  }
+}
+
 
 .form-label {
   display: block;
@@ -273,12 +368,6 @@ h3 {
   color: #555555;
   font-size: 1.1rem;
   padding: 0;
-}
-
-#temperature-input,
-#max-tokens-input {
-  text-align: left;
-  /* width: auto; */
 }
 
 .upload-row-wrapper {
@@ -668,21 +757,10 @@ h3 {
   box-shadow: 0 2px 8px rgba(74, 144, 226, 0.25);
 }
 
-#editing-minutes-row {
-  margin-top: 1.5rem;
-  max-width: 160px;
-}
-
 /* UPDATE MODELS (inside the expanded Options area) */
 
-#update-models-div {
-  flex: 0 0 100%;
-  display: flex;
-  justify-content: flex-end;
-}
-
 .btn-update-models {
-  padding: 0.6rem 1.5rem;
+  padding: 0.6rem 1rem;
   font-family: "Roboto Condensed", sans-serif;
   font-size: 13px;
   font-weight: 600;

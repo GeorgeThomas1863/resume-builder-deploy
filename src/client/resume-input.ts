@@ -2,22 +2,29 @@
 import mammothBrowser from "mammoth/mammoth.browser.js";
 import type mammoth from "mammoth";
 import type { TextContent } from "pdfjs-dist/types/src/display/api.d.ts";
+import JSZip from "jszip";
 import { MAX_UPLOAD_BYTES, STORED_RESUME_TTL_MS } from "../shared/models.ts";
 
 export const STORED_RESUME_KEY = "resume-builder.resume";
-type ResumeInput = { fileName: string; text: string };
+// docxAuthor: the Word file's last editor, else its author; null for PDFs or when the file names nobody
+type ResumeInput = { fileName: string; text: string; docxAuthor: string | null };
 type PdfLoader = () => Promise<typeof import("pdfjs-dist")>;
+// The docx library writes this when no author is given; it names no one
+const DOCX_LIBRARY_PLACEHOLDER_AUTHOR = "Un-named";
+const CORE_PROPERTIES_NAMESPACE = "http://schemas.openxmlformats.org/package/2006/metadata/core-properties";
+const DUBLIN_CORE_NAMESPACE = "http://purl.org/dc/elements/1.1/";
 
 export async function readResumeFile(file: File, loadPdf: PdfLoader = loadBrowserPdf): Promise<ResumeInput> {
   checkFileSize(file);
   const arrayBuffer = await file.arrayBuffer();
   const extension = checkFileSignature(file.name, arrayBuffer);
   const text = await extractResumeText(extension, arrayBuffer, loadPdf);
-  return buildResumeInput(file.name, text);
+  const docxAuthor = extension === "docx" ? await readDocxAuthor(arrayBuffer) : null;
+  return buildResumeInput(file.name, text, docxAuthor);
 }
 
-export function saveStoredResume({ fileName, text }: ResumeInput): void {
-  localStorage.setItem(STORED_RESUME_KEY, JSON.stringify({ fileName, text, savedAt: Date.now() }));
+export function saveStoredResume({ fileName, text, docxAuthor }: ResumeInput): void {
+  localStorage.setItem(STORED_RESUME_KEY, JSON.stringify({ fileName, text, docxAuthor, savedAt: Date.now() }));
 }
 
 export function loadStoredResume(): ResumeInput | undefined {
@@ -70,6 +77,21 @@ async function extractPdfText(arrayBuffer: ArrayBuffer, loadPdf: PdfLoader): Pro
   }
 }
 
+async function readDocxAuthor(arrayBuffer: ArrayBuffer): Promise<string | null> {
+  const zip = await JSZip.loadAsync(arrayBuffer);
+  const coreXml = await zip.file("docProps/core.xml")?.async("string");
+  if (coreXml === undefined) return null;
+  const core = new DOMParser().parseFromString(coreXml, "application/xml");
+  return readCoreName(core, CORE_PROPERTIES_NAMESPACE, "lastModifiedBy") ?? readCoreName(core, DUBLIN_CORE_NAMESPACE, "creator");
+}
+
+// Match by namespace, not prefix: writers may bind these namespaces to any prefix
+function readCoreName(core: Document, namespace: string, localName: string): string | null {
+  const name = core.getElementsByTagNameNS(namespace, localName)[0]?.textContent?.trim();
+  if (!name || name === DOCX_LIBRARY_PLACEHOLDER_AUTHOR) return null;
+  return name;
+}
+
 function joinPageText({ items }: TextContent): string {
   let text = "";
   for (const item of items) {
@@ -87,10 +109,10 @@ async function loadBrowserPdf(): Promise<typeof import("pdfjs-dist")> {
   return pdf;
 }
 
-function buildResumeInput(fileName: string, text: string): ResumeInput {
+function buildResumeInput(fileName: string, text: string, docxAuthor: string | null): ResumeInput {
   const trimmed = text.trim();
   if (!trimmed) throw new Error("No text found in this file");
-  return { fileName, text: trimmed };
+  return { fileName, text: trimmed, docxAuthor };
 }
 
 function parseStoredResume(stored: string): ResumeInput | undefined {
@@ -106,5 +128,7 @@ function parseStoredResume(stored: string): ResumeInput | undefined {
   if (!("savedAt" in value) || typeof value.savedAt !== "number" || !Number.isFinite(value.savedAt)) return undefined;
   const age = Date.now() - value.savedAt;
   if (age < 0 || age >= STORED_RESUME_TTL_MS) return undefined;
-  return { fileName: value.fileName, text: value.text };
+  // Entries saved before the author was recorded have no docxAuthor; they fall back to the resume's name
+  const docxAuthor = "docxAuthor" in value && typeof value.docxAuthor === "string" ? value.docxAuthor : null;
+  return { fileName: value.fileName, text: value.text, docxAuthor };
 }

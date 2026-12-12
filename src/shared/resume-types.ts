@@ -1,4 +1,4 @@
-import type { Provider, ServiceTier } from "./models.ts";
+import type { Provider } from "./models.ts";
 
 export interface AiResume {
   name: string;
@@ -20,9 +20,6 @@ export interface SubmitRequest {
   modelType: string;
   screenerAiType: Provider;
   screenerModelType: string;
-  serviceTier: ServiceTier;
-  maxTokens: number;
-  temperature: number;
   verbose: boolean;
 }
 

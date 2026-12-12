@@ -1,10 +1,15 @@
 import JSZip from "jszip";
 import type { MetadataTemplate } from "../shared/resume-types.ts";
 
-type MetadataOptions = { template: MetadataTemplate; editingMinutes: number | null; authorName: string };
+export type EditingTime = { include: boolean; minutes: number | null };
+// authorName: null leaves the template's (or generated) authors in place
+type MetadataOptions = { template: MetadataTemplate; editingTime: EditingTime; authorName: string | null };
 const CORE_PATH = "docProps/core.xml";
 const APP_PATH = "docProps/app.xml";
-const EDITING_ERROR = 'Editing Time (min) must be "auto" or a non-negative whole number.';
+const EDITING_ERROR = 'Document editing time must be "auto" or a non-negative whole number of minutes.';
+const CREATED_PATTERN = /<dcterms:created\b[^>]*(?:\/>|>[^<]*<\/dcterms:created>)/;
+const MODIFIED_PATTERN = /<dcterms:modified\b[^>]*(?:\/>|>[^<]*<\/dcterms:modified>)/;
+const TOTAL_TIME_PATTERN = /<TotalTime>\d*<\/TotalTime>|<TotalTime\s*\/>/;
 
 export async function applyDocxMetadata(docx: Blob, options: MetadataOptions): Promise<Blob> {
   try {
@@ -15,22 +20,21 @@ export async function applyDocxMetadata(docx: Blob, options: MetadataOptions): P
   }
 }
 
-export function resolveEditingMinutes(raw: string): { value: number | null } {
+export function resolveEditingTime(include: boolean, raw: string): EditingTime {
+  if (!include) return { include, minutes: null };
   const text = raw == null ? "" : String(raw).trim();
-  if (text === "" || text.toLowerCase() === "auto") return { value: null };
-  const value = Number(text);
-  if (!/^\d+$/.test(text) || !Number.isSafeInteger(value)) throw new Error(EDITING_ERROR);
-  return { value };
+  if (text === "" || text.toLowerCase() === "auto") return { include, minutes: null };
+  const minutes = Number(text);
+  if (!/^\d+$/.test(text) || !Number.isSafeInteger(minutes)) throw new Error(EDITING_ERROR);
+  return { include, minutes };
 }
 
-async function stampDocument(docx: Blob, { template, editingMinutes, authorName }: MetadataOptions): Promise<Blob> {
+async function stampDocument(docx: Blob, { template, editingTime, authorName }: MetadataOptions): Promise<Blob> {
   const zip = await JSZip.loadAsync(await docx.arrayBuffer());
   copyTemplate(zip, template);
-  const offset = Math.floor(Math.random() * 20) + 10;
-  const now = new Date();
-  await stampCore(zip, new Date(now.getTime() - offset * 60000), now, authorName);
-  await stampTotalTime(zip, editingMinutes ?? offset);
-  await clampTotalTime(zip);
+  if (editingTime.include) await stampEditingTime(zip, editingTime.minutes);
+  else await removeEditingTime(zip);
+  await stampAuthors(zip, authorName);
   return zip.generateAsync({ type: "blob", mimeType: docx.type });
 }
 
@@ -39,43 +43,38 @@ function copyTemplate(zip: JSZip, template: MetadataTemplate): void {
   if (template.appXml !== null) zip.file(APP_PATH, template.appXml);
 }
 
-async function stampCore(zip: JSZip, created: Date, modified: Date, authorName: string): Promise<void> {
-  const file = zip.file(CORE_PATH);
-  if (!file) return;
-  let xml = await file.async("string");
-  xml = xml.replace(/(<dcterms:created[^>]*>)[^<]*(<\/dcterms:created>)/, `$1${formatDate(created)}$2`);
-  xml = xml.replace(/(<dcterms:modified[^>]*>)[^<]*(<\/dcterms:modified>)/, `$1${formatDate(modified)}$2`);
-  if (authorName.trim()) xml = replaceAuthors(xml, authorName.trim());
-  zip.file(CORE_PATH, xml);
+async function stampEditingTime(zip: JSZip, minutes: number | null): Promise<void> {
+  const offset = Math.floor(Math.random() * 20) + 10;
+  const now = new Date();
+  await stampDates(zip, new Date(now.getTime() - offset * 60000), now);
+  await editZipText(zip, APP_PATH, xml => insertTotalTime(xml, minutes ?? offset));
+  await clampTotalTime(zip);
+}
+
+async function removeEditingTime(zip: JSZip): Promise<void> {
+  await editZipText(zip, CORE_PATH, xml => xml.replace(CREATED_PATTERN, "").replace(MODIFIED_PATTERN, ""));
+  await editZipText(zip, APP_PATH, xml => xml.replace(TOTAL_TIME_PATTERN, ""));
+}
+
+async function stampAuthors(zip: JSZip, authorName: string | null): Promise<void> {
+  const name = authorName?.trim();
+  if (!name) return;
+  await editZipText(zip, CORE_PATH, xml => replaceAuthors(xml, name));
+}
+
+async function stampDates(zip: JSZip, created: Date, modified: Date): Promise<void> {
+  await editZipText(zip, CORE_PATH, xml => xml
+    .replace(/(<dcterms:created[^>]*>)[^<]*(<\/dcterms:created>)/, `$1${formatDate(created)}$2`)
+    .replace(/(<dcterms:modified[^>]*>)[^<]*(<\/dcterms:modified>)/, `$1${formatDate(modified)}$2`));
 }
 
 function formatDate(date: Date): string {
   return date.toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
-function replaceAuthors(xml: string, name: string): string {
-  const escaped = escapeXml(name);
-  for (const tag of ["dc:creator", "cp:lastModifiedBy"]) {
-    const pattern = new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>|<${tag}\\b[^>]*\\/>`);
-    const element = `<${tag}>${escaped}</${tag}>`;
-    xml = pattern.test(xml) ? xml.replace(pattern, () => element) : xml.replace("</cp:coreProperties>", () => `${element}</cp:coreProperties>`);
-  }
-  return xml;
-}
-
-function escapeXml(text: string): string {
-  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
-}
-
-async function stampTotalTime(zip: JSZip, minutes: number): Promise<void> {
-  const file = zip.file(APP_PATH);
-  if (!file) return;
-  zip.file(APP_PATH, insertTotalTime(await file.async("string"), minutes));
-}
-
 function insertTotalTime(xml: string, minutes: number): string {
   const tag = `<TotalTime>${minutes}</TotalTime>`;
-  if (/<TotalTime>\d*<\/TotalTime>/.test(xml)) return xml.replace(/<TotalTime>\d*<\/TotalTime>/, tag);
+  if (TOTAL_TIME_PATTERN.test(xml)) return xml.replace(TOTAL_TIME_PATTERN, tag);
   if (/<Properties[^>]*\/>/.test(xml)) return xml.replace(/<Properties([^>]*?)\s*\/>/, `<Properties$1>${tag}</Properties>`);
   return xml.replace(/(<Properties[^>]*>)/, `$1${tag}`);
 }
@@ -98,4 +97,24 @@ async function readGapMinutes(zip: JSZip): Promise<number> {
   const modified = Date.parse(xml.match(/<dcterms:modified[^>]*>([^<]*)<\/dcterms:modified>/)?.[1] ?? "");
   if (Number.isNaN(created) || Number.isNaN(modified)) return 0;
   return Math.max(0, Math.floor((modified - created) / 60000));
+}
+
+function replaceAuthors(xml: string, name: string): string {
+  const escaped = escapeXml(name);
+  for (const tag of ["dc:creator", "cp:lastModifiedBy"]) {
+    const pattern = new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>|<${tag}\\b[^>]*\\/>`);
+    const element = `<${tag}>${escaped}</${tag}>`;
+    xml = pattern.test(xml) ? xml.replace(pattern, () => element) : xml.replace("</cp:coreProperties>", () => `${element}</cp:coreProperties>`);
+  }
+  return xml;
+}
+
+async function editZipText(zip: JSZip, path: string, edit: (xml: string) => string): Promise<void> {
+  const file = zip.file(path);
+  if (!file) return;
+  zip.file(path, edit(await file.async("string")));
+}
+
+function escapeXml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }

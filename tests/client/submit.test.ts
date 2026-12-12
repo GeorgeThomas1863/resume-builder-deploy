@@ -37,33 +37,33 @@ afterEach(() => {
 
 describe("browser submission", () => {
   it("posts resume text as JSON and downloads the generated Word file", async () => {
-    saveStoredResume({ fileName: "source.docx", text: "Stored resume text" });
+    saveStoredResume({ fileName: "source.docx", text: "Stored resume text", docxAuthor: null });
     fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume }));
     fetchMock.mockResolvedValueOnce(Response.json({ coreXml: null, appXml: null }));
     await submitResume();
     const [route, options] = fetchMock.mock.calls[0]!;
     expect(route).toBe("/submit");
     expect(options.headers).toEqual({ "Content-Type": "application/json" });
-    expect(JSON.parse(options.body)).toEqual({ resumeText: "Stored resume text", jobInput: "Job description", aiType: "chatgpt", modelType: "gpt-6.1-terra", screenerAiType: "chatgpt", screenerModelType: "gpt-6.2-sol", serviceTier: "priority", maxTokens: 50000, temperature: 1, verbose: true });
+    expect(JSON.parse(options.body)).toEqual({ resumeText: "Stored resume text", jobInput: "Job description", aiType: "chatgpt", modelType: "gpt-6.1-terra", screenerAiType: "chatgpt", screenerModelType: "gpt-6.2-sol", verbose: true });
     expect(buildResumeDocx).toHaveBeenCalledWith(resume, true);
-    expect(applyDocxMetadata).toHaveBeenCalledWith(expect.any(Blob), { template: { coreXml: null, appXml: null }, editingMinutes: null, authorName: "Alex Test" });
+    expect(applyDocxMetadata).toHaveBeenCalledWith(expect.any(Blob), { template: { coreXml: null, appXml: null }, editingTime: { include: true, minutes: null }, authorName: "Alex Test" });
     expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), expect.stringMatching(/^Example_Engineer_Resume_Test_\w{3}\d{4}\.docx$/));
     expect(document.getElementById("run-result-message")?.textContent).toMatch(/^Success — downloaded Example_/);
   });
 
   it("still downloads when the metadata template cannot be loaded", async () => {
-    saveStoredResume({ fileName: "source.docx", text: "Stored resume text" });
+    saveStoredResume({ fileName: "source.docx", text: "Stored resume text", docxAuthor: null });
     vi.spyOn(console, "warn").mockImplementation(() => {});
     fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume }));
     fetchMock.mockResolvedValueOnce(Response.json({ success: false, error: "Not authenticated" }, { status: 401 }));
     await submitResume();
-    expect(applyDocxMetadata).toHaveBeenCalledWith(expect.any(Blob), { template: { coreXml: null, appXml: null }, editingMinutes: null, authorName: "Alex Test" });
+    expect(applyDocxMetadata).toHaveBeenCalledWith(expect.any(Blob), { template: { coreXml: null, appXml: null }, editingTime: { include: true, minutes: null }, authorName: "Alex Test" });
     expect(downloadBlob).toHaveBeenCalledOnce();
     expect(document.getElementById("run-result-message")?.textContent).toMatch(/^Success — downloaded /);
   });
 
   it("ignores a second submit while a run is in progress", async () => {
-    saveStoredResume({ fileName: "source.docx", text: "Stored resume text" });
+    saveStoredResume({ fileName: "source.docx", text: "Stored resume text", docxAuthor: null });
     fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume }));
     fetchMock.mockResolvedValueOnce(Response.json({ coreXml: null, appXml: null }));
     const first = submitResume();
@@ -86,9 +86,33 @@ describe("browser submission", () => {
   it("shows editing validation before checking for a stored resume", async () => {
     setValue("editing-minutes-input", "-1");
     await submitResume();
-    expect(document.getElementById("run-result-message")?.textContent).toBe('Editing Time (min) must be "auto" or a non-negative whole number.');
+    expect(document.getElementById("run-result-message")?.textContent).toBe('Document editing time must be "auto" or a non-negative whole number of minutes.');
     expect(alert).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("leaves editing time out and ignores the minutes box when the editing time checkbox is off", async () => {
+    saveStoredResume({ fileName: "source.docx", text: "Stored resume text", docxAuthor: null });
+    (document.getElementById("editing-time-checkbox") as HTMLInputElement).checked = false;
+    setValue("editing-minutes-input", "not a number");
+    fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume }));
+    fetchMock.mockResolvedValueOnce(Response.json({ coreXml: null, appXml: null }));
+    await submitResume();
+    expect(applyDocxMetadata).toHaveBeenCalledWith(expect.any(Blob), { template: { coreXml: null, appXml: null }, editingTime: { include: false, minutes: null }, authorName: "Alex Test" });
+    expect(downloadBlob).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["the Word upload's own name", "Leo Editor", true, "Leo Editor"],
+    ["the name on the resume when the upload names nobody (PDFs, nameless Word files)", null, true, "Alex Test"],
+    ["no author when the switch is off", "Leo Editor", false, null],
+  ])("sets the finished document's author to %s", async (_case, docxAuthor, inject, expected) => {
+    saveStoredResume({ fileName: "source.docx", text: "Stored resume text", docxAuthor });
+    (document.getElementById("author-name-checkbox") as HTMLInputElement).checked = inject;
+    fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume }));
+    fetchMock.mockResolvedValueOnce(Response.json({ coreXml: null, appXml: null }));
+    await submitResume();
+    expect(vi.mocked(applyDocxMetadata).mock.calls[0]![1].authorName).toBe(expected);
   });
 
   it("alerts when there is no stored resume", async () => {
@@ -104,7 +128,7 @@ describe("browser submission", () => {
     ["invalid", "Resume build failed"],
     ["build", "Resume build failed: broken document"],
   ])("shows the expected %s failure", async (failure, message) => {
-    saveStoredResume({ fileName: "source.pdf", text: "resume" });
+    saveStoredResume({ fileName: "source.pdf", text: "resume", docxAuthor: null });
     configureFailure(failure);
     await submitResume();
     expect(document.getElementById("run-result-message")?.textContent).toBe(message);
@@ -146,18 +170,20 @@ function configureFailure(failure: string): void {
 }
 
 function buildControls(): void {
-  const values = { "paste-job-input": "Job description", "editing-minutes-input": "auto", "ai-type-select": "chatgpt", "model-select": "gpt-6.1-terra", "screener-ai-type-select": "chatgpt", "screener-model-select": "gpt-6.2-sol", "priority-select": "priority", "max-tokens-input": "50000", "temperature-input": "1" };
+  const values = { "paste-job-input": "Job description", "editing-minutes-input": "auto", "ai-type-select": "chatgpt", "model-select": "gpt-6.1-terra", "screener-ai-type-select": "chatgpt", "screener-model-select": "gpt-6.2-sol" };
   for (const [id, value] of Object.entries(values)) {
     const input = document.createElement("input");
     input.id = id;
     input.value = value;
     document.body.append(input);
   }
-  const verbose = document.createElement("input");
-  verbose.id = "verbose-checkbox";
-  verbose.type = "checkbox";
-  verbose.checked = true;
-  document.body.append(verbose);
+  for (const id of ["verbose-checkbox", "author-name-checkbox", "editing-time-checkbox"]) {
+    const checkbox = document.createElement("input");
+    checkbox.id = id;
+    checkbox.type = "checkbox";
+    checkbox.checked = true;
+    document.body.append(checkbox);
+  }
 }
 
 function setValue(id: string, value: string): void {

@@ -45,21 +45,6 @@
     font-size: 0.75rem;
   }
 
-  #model-options-list-item {
-    flex-wrap: wrap;
-  }
-
-  #priority-div,
-  #max-tokens-div,
-  #temperature-div,
-  #verbose-checkbox-div {
-    flex: 1 1 auto;
-  }
-
-  #max-tokens-div {
-    min-width: 8rem;
-  }
-
 
   .btn-submit,
   .btn-upload {
@@ -117,10 +102,6 @@
     gap: 1rem;
   }
 
-  #model-options-list-item {
-    gap: 1rem;
-  }
-
   .form-select,
   .form-input,
   .form-textarea {
@@ -135,10 +116,6 @@
   .model-options-toggle-btn {
     width: 22px;
     height: 22px;
-  }
-
-  .checkbox-container {
-    min-height: 36px;
   }
 
   .form-select {

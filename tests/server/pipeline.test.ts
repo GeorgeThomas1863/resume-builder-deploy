@@ -4,7 +4,7 @@ vi.mock("../../src/server/ai.ts", () => ({ runSendToAI: vi.fn() }));
 import { runSendToAI } from "../../src/server/ai.ts";
 import { generateResume } from "../../src/server/pipeline.ts";
 const send = vi.mocked(runSendToAI);
-const request: SubmitRequest = { resumeText: "PRIVATE_SUBMITTED_RESUME", jobInput: "PRIVATE_JOB", aiType: "local", modelType: "builder", screenerAiType: "chatgpt", screenerModelType: "screen", serviceTier: "priority", maxTokens: 1000, temperature: 0.2, verbose: true };
+const request: SubmitRequest = { resumeText: "PRIVATE_SUBMITTED_RESUME", jobInput: "PRIVATE_JOB", aiType: "local", modelType: "builder", screenerAiType: "chatgpt", screenerModelType: "screen", verbose: true };
 const draft = { name: "Jane Doe", contact: ["jane@example.test"], summary: "draft", experience: [], education: [], skills: [], targetCompany: "Acme", targetTitle: "Engineer" };
 beforeEach(() => {
   vi.resetAllMocks();
@@ -18,19 +18,14 @@ afterEach(() => {
   }
   vi.restoreAllMocks();
 });
-it("returns screened JSON, strips audit and threads source tags, verbose and token minimum", async () => {
+it("returns screened JSON, strips audit and threads source tags and verbose", async () => {
   send.mockResolvedValueOnce(JSON.stringify(draft)).mockResolvedValueOnce('```json\n' + JSON.stringify({ ...draft, summary: "final", audit: request.resumeText }) + '\n```');
   await expect(generateResume(request)).resolves.toEqual({ ...draft, summary: "final" });
   const screener = send.mock.calls[1]![0];
-  expect(screener).toMatchObject({ aiType: "chatgpt", modelType: "screen", maxTokens: 16000 });
+  expect(screener).toMatchObject({ aiType: "chatgpt", modelType: "screen" });
   expect(screener.messageInput[1]!.content).toContain(`<default_resume>${request.resumeText}</default_resume>`);
   expect(screener.messageInput[1]!.content).toContain("<draft_resume>");
   expect(JSON.stringify(screener.schema)).toContain('"scope"');
-});
-it("preserves a larger screener budget", async () => {
-  send.mockResolvedValueOnce(JSON.stringify(draft)).mockResolvedValueOnce(JSON.stringify({ ...draft, audit: "ok" }));
-  await generateResume({ ...request, maxTokens: 50000 });
-  expect(send.mock.calls[1]![0].maxTokens).toBe(50000);
 });
 it("accepts a fenced builder draft and strips its audit on fallback", async () => {
   send.mockResolvedValueOnce('```\n' + JSON.stringify({ ...draft, audit: request.resumeText }) + '\n```').mockRejectedValueOnce(new Error("unavailable"));

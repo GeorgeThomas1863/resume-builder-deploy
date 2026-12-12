@@ -5,8 +5,6 @@ export interface ModelLineup {
   openai: Partial<Record<"astra" | "sol" | "terra" | "luna", string>>;
   anthropic: Partial<Record<"fable" | "opus" | "sonnet" | "haiku", string>>;
 }
-export type ServiceTier = "priority" | "default" | "flex";
-
 export const PROVIDERS = [
   { value: "chatgpt", text: "ChatGPT" },
   { value: "claude", text: "Claude" },
@@ -30,16 +28,10 @@ export const LOCAL_MODELS: readonly ModelOption[] = [
 ];
 export const BUILDER_DEFAULT_LINES = { chatgpt: "terra", claude: "opus" } as const;
 export const SCREENER_DEFAULT_LINES = { chatgpt: "sol", claude: "opus" } as const;
-export const SERVICE_TIERS = [
-  { value: "priority", text: "Priority (Decent Speed)", selected: true },
-  { value: "default", text: "Default (SLOW)" },
-  { value: "flex", text: "Flex (cheapest / VERY SLOW)" },
-] as const;
-export const MAX_TOKENS_RANGE = { min: 1000, max: 1000000, default: 50000, step: 1000 } as const;
-export const TEMPERATURE_RANGE = { min: 0, max: 2, default: 1, step: 0.1 } as const;
+// Below the 128K output cap of every offered Claude and OpenAI model; the cap also counts reasoning tokens.
+export const MAX_OUTPUT_TOKENS = 100000;
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const STORED_RESUME_TTL_MS = 24 * 60 * 60 * 1000;
-export const SCREENER_MIN_TOKENS = 16000;
 
 const MODEL_PATTERNS = {
   openai: /^gpt-(\d+(?:\.\d+)?)-(astra|sol|terra|luna)$/,

@@ -2,7 +2,8 @@ import { OpenAI } from "openai";
 import Anthropic from "@anthropic-ai/sdk";
 import { loadConfig } from "./config.ts";
 import type { Config } from "./config.ts";
-import type { Provider, ServiceTier } from "../shared/models.ts";
+import { MAX_OUTPUT_TOKENS } from "../shared/models.ts";
+import type { Provider } from "../shared/models.ts";
 import type { Message, NamedSchema, SchemaFormat } from "./messages.ts";
 
 export interface AiRequest {
@@ -10,11 +11,7 @@ export interface AiRequest {
   modelType: string;
   messageInput: Message[];
   schema: SchemaFormat;
-  maxTokens: number;
-  temperature: number;
-  serviceTier: ServiceTier;
 }
-const CLAUDE_TEMPERATURE_MODELS = new Set(["claude-haiku-4-5", "claude-haiku-4-5-20251001"]);
 let config: Readonly<Config> | undefined;
 
 export async function runSendToAI(request: AiRequest): Promise<string> {
@@ -38,11 +35,11 @@ function requireOutput(text: string | null | undefined): string {
 }
 
 async function runChatGPT(request: AiRequest): Promise<string> {
-  const { modelType, messageInput, temperature, maxTokens, serviceTier } = request;
+  const { modelType, messageInput } = request;
   const { name, schema } = unwrapSchema(request.schema);
   const client = buildOpenAIClient();
   const data = await client.responses.create({
-    model: modelType, input: messageInput, temperature, max_output_tokens: maxTokens, service_tier: serviceTier,
+    model: modelType, input: messageInput, max_output_tokens: MAX_OUTPUT_TOKENS,
     text: { format: { type: "json_schema", name, schema, strict: true } },
   });
   return data.output_text;
@@ -58,11 +55,11 @@ async function runClaude(request: AiRequest): Promise<string | undefined> {
 }
 
 async function runLocalAI(request: AiRequest): Promise<string | null | undefined> {
-  const { modelType, messageInput, maxTokens, temperature, schema } = request;
+  const { modelType, messageInput, schema } = request;
   if (!("json_schema" in schema)) throw new Error("Local request requires a json_schema envelope");
   const client = buildLocalClient();
   const data = await client.chat.completions.create({
-    model: modelType, messages: messageInput, response_format: schema, max_tokens: maxTokens, temperature,
+    model: modelType, messages: messageInput, response_format: schema, max_tokens: MAX_OUTPUT_TOKENS,
   });
   return data.choices[0]?.message.content;
 }
@@ -81,13 +78,12 @@ function buildAnthropicClient(): Anthropic {
 }
 
 function buildClaudeRequest(request: AiRequest): Anthropic.MessageCreateParamsNonStreaming {
-  const { modelType, maxTokens, temperature, messageInput } = request;
+  const { modelType, messageInput } = request;
   const { system, messages } = splitClaudeMessages(messageInput);
   return {
-    model: modelType, max_tokens: maxTokens,
+    model: modelType, max_tokens: MAX_OUTPUT_TOKENS,
     system: [{ type: "text", text: system, cache_control: { type: "ephemeral", ttl: "1h" } }],
     messages, output_config: { format: { type: "json_schema", schema: unwrapSchema(request.schema).schema } },
-    ...(CLAUDE_TEMPERATURE_MODELS.has(modelType) ? { temperature: Math.min(temperature, 1) } : {}),
   };
 }
 

@@ -80,9 +80,15 @@ function dispatchMainChange(event: Event): void {
   const { id, value } = event.target;
   if (id === "ai-type-select") refreshProviderModels(value as Provider, "model-select");
   if (id === "screener-ai-type-select") refreshProviderModels(value as Provider, "screener-model-select");
-  if (id !== "upload-file-input" || !(event.target instanceof HTMLInputElement)) return;
+  if (!(event.target instanceof HTMLInputElement)) return;
+  if (id === "editing-time-checkbox") showEditingTimeInput(event.target.checked);
+  if (id !== "upload-file-input") return;
   const file = event.target.files?.[0];
   if (file) void readSelectedResume(file);
+}
+
+function showEditingTimeInput(isShown: boolean): void {
+  getInput<HTMLElement>("editing-minutes-entry").classList.toggle("invisible", !isShown);
 }
 
 function showUploadedResume(fileName: string): void {

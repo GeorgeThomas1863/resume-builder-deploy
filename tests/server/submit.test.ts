@@ -5,7 +5,7 @@ import { createApp } from "../../src/server/create-app.ts";
 import { generateResume } from "../../src/server/pipeline.ts";
 
 vi.mock("../../src/server/pipeline.ts", async importOriginal => ({ ...await importOriginal<typeof import("../../src/server/pipeline.ts")>(), generateResume: vi.fn() }));
-const valid = { jobInput: "Job", resumeText: "PRIVATE RESUME CONTENT", aiType: "chatgpt", modelType: "gpt-5.4-nano", serviceTier: "default", maxTokens: 1000, temperature: 1, verbose: false };
+const valid = { jobInput: "Job", resumeText: "PRIVATE RESUME CONTENT", aiType: "chatgpt", modelType: "gpt-5.4-nano", verbose: false };
 let server: Server;
 let base: string;
 let cookie: string;
@@ -32,12 +32,6 @@ const cases: [Record<string, unknown>, string][] = [
   [{ modelType: "unknown" }, "modelType is not an offered model"],
   [{ screenerModelType: " " }, "screenerModelType is required"],
   [{ screenerModelType: "unknown" }, "screenerModelType is not an offered model"],
-  [{ serviceTier: "turbo" }, "serviceTier must be priority, default or flex"],
-  [{ maxTokens: 2000000 }, "maxTokens must be an integer from 1000 to 1000000"],
-  [{ maxTokens: 1000.5 }, "maxTokens must be an integer from 1000 to 1000000"],
-  [{ maxTokens: "1000" }, "maxTokens must be an integer from 1000 to 1000000"],
-  [{ temperature: 3 }, "temperature must be a number from 0 to 2"],
-  [{ temperature: null }, "temperature must be a number from 0 to 2"],
 ];
 it.each(cases)("rejects %j with %s", async (patch, error) => {
   const response = await submit(patch);

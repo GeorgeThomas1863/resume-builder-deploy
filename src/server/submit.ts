@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { PROVIDERS, SERVICE_TIERS, MAX_TOKENS_RANGE, TEMPERATURE_RANGE, isOfferedModel } from "../shared/models.ts";
+import { PROVIDERS, isOfferedModel } from "../shared/models.ts";
 import type { SubmitRequest } from "../shared/resume-types.ts";
 import { getModelLineup } from "./model-lineup.ts";
 import { generateResume } from "./pipeline.ts";
@@ -25,12 +25,10 @@ function validateRequest(body: Record<string, unknown>): SubmitRequest {
   requireModel(body.aiType, body.modelType, "modelType");
   const screenerModelType = body.screenerModelType || body.modelType;
   requireModel(screenerAiType, screenerModelType, "screenerModelType");
-  requireOptions(body);
   return {
     jobInput: body.jobInput, resumeText: body.resumeText,
     aiType: body.aiType, modelType: body.modelType,
     screenerAiType, screenerModelType,
-    serviceTier: body.serviceTier, maxTokens: body.maxTokens, temperature: body.temperature,
     verbose: body.verbose === true,
   } as SubmitRequest;
 }
@@ -47,24 +45,6 @@ function requireProvider(value: unknown, field: string): void {
 function requireModel(provider: unknown, value: unknown, field: string): void {
   requireText(value, field);
   if (!isOfferedModel(String(provider), value, getModelLineup())) throw new Error(`${field} is not an offered model`);
-}
-
-function requireOptions(body: Record<string, unknown>): void {
-  if (!isServiceTier(body.serviceTier)) throw new Error("serviceTier must be priority, default or flex");
-  const { maxTokens, temperature } = body;
-  if (typeof maxTokens !== "number" || !Number.isInteger(maxTokens) || maxTokens < MAX_TOKENS_RANGE.min || maxTokens > MAX_TOKENS_RANGE.max) {
-    throw new Error(`maxTokens must be an integer from ${MAX_TOKENS_RANGE.min} to ${MAX_TOKENS_RANGE.max}`);
-  }
-  if (typeof temperature !== "number" || !Number.isFinite(temperature) || temperature < TEMPERATURE_RANGE.min || temperature > TEMPERATURE_RANGE.max) {
-    throw new Error(`temperature must be a number from ${TEMPERATURE_RANGE.min} to ${TEMPERATURE_RANGE.max}`);
-  }
-}
-
-function isServiceTier(value: unknown): boolean {
-  for (const tier of SERVICE_TIERS) {
-    if (tier.value === value) return true;
-  }
-  return false;
 }
 
 async function generateAndRespond(request: SubmitRequest, res: Response): Promise<void> {

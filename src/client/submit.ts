@@ -1,13 +1,15 @@
-import type { Provider, ServiceTier } from "../shared/models.ts";
+import type { Provider } from "../shared/models.ts";
 import type { AiResume, MetadataTemplate, SubmitRequest, SubmitResponse } from "../shared/resume-types.ts";
 import { loadStoredResume } from "./resume-input.ts";
 import { buildResumeDocx } from "./resume-docx.ts";
-import { applyDocxMetadata, resolveEditingMinutes } from "./docx-metadata.ts";
+import { applyDocxMetadata, resolveEditingTime } from "./docx-metadata.ts";
+import type { EditingTime } from "./docx-metadata.ts";
 import { buildResumeFileName } from "./filename.ts";
 import { downloadBlob } from "./download.ts";
 import { displayLoading, displayResult } from "./loading.ts";
 
-type Submission = { request: SubmitRequest; editingMinutes: number | null };
+type AuthorChoice = { inject: boolean; docxAuthor: string | null };
+type Submission = { request: SubmitRequest; editingTime: EditingTime; author: AuthorChoice };
 const EMPTY_METADATA_TEMPLATE: MetadataTemplate = { coreXml: null, appXml: null };
 let isSubmitting = false;
 
@@ -31,21 +33,22 @@ function validateSubmission(): Submission | undefined {
     return;
   }
   try {
-    const { value: editingMinutes } = resolveEditingMinutes(readValue("editing-minutes-input"));
-    return readStoredSubmission(jobInput, editingMinutes);
+    const editingTime = resolveEditingTime(readCheckbox("editing-time-checkbox"), readValue("editing-minutes-input"));
+    return readStoredSubmission(jobInput, editingTime);
   } catch (error) {
     displayResult(readErrorMessage(error), false);
     return;
   }
 }
 
-function readStoredSubmission(jobInput: string, editingMinutes: number | null): Submission | undefined {
+function readStoredSubmission(jobInput: string, editingTime: EditingTime): Submission | undefined {
   const storedResume = loadStoredResume();
   if (!storedResume) {
     alert("You forgot to upload a resume. Please upload a resume and try again.");
     return;
   }
-  return { request: buildSubmitRequest(jobInput, storedResume.text), editingMinutes };
+  const author = { inject: readCheckbox("author-name-checkbox"), docxAuthor: storedResume.docxAuthor };
+  return { request: buildSubmitRequest(jobInput, storedResume.text), editingTime, author };
 }
 
 function buildSubmitRequest(jobInput: string, resumeText: string): SubmitRequest {
@@ -56,23 +59,20 @@ function buildSubmitRequest(jobInput: string, resumeText: string): SubmitRequest
     modelType: readValue("model-select"),
     screenerAiType: readValue("screener-ai-type-select") as Provider,
     screenerModelType: readValue("screener-model-select"),
-    serviceTier: readValue("priority-select") as ServiceTier,
-    maxTokens: Number(readValue("max-tokens-input")),
-    temperature: Number(readValue("temperature-input")),
     verbose: readCheckbox("verbose-checkbox"),
   };
 }
 
-async function generateAndDownloadResume({ request, editingMinutes }: Submission): Promise<void> {
+async function generateAndDownloadResume(submission: Submission): Promise<void> {
   let resume: AiResume;
   try {
-    resume = await requestGeneratedResume(request);
+    resume = await requestGeneratedResume(submission.request);
   } catch (error) {
     displayResult(readErrorMessage(error), false);
     return;
   }
   try {
-    const fileName = await buildAndDownloadResume(resume, request.verbose, editingMinutes);
+    const fileName = await buildAndDownloadResume(resume, submission);
     displayResult(`Success — downloaded ${fileName}`, true);
   } catch (error) {
     displayResult(`Resume build failed: ${readErrorMessage(error)}`, false);
@@ -112,13 +112,20 @@ function readServerError(data: SubmitResponse | undefined, fallback: string): st
   return data && "error" in data && typeof data.error === "string" && data.error ? data.error : fallback;
 }
 
-async function buildAndDownloadResume(resume: AiResume, verbose: boolean, editingMinutes: number | null): Promise<string> {
-  const blob = await buildResumeDocx(resume, verbose);
+async function buildAndDownloadResume(resume: AiResume, { request, editingTime, author }: Submission): Promise<string> {
+  const blob = await buildResumeDocx(resume, request.verbose);
   const template = await fetchMetadataTemplate();
-  const stampedBlob = await applyDocxMetadata(blob, { template, editingMinutes, authorName: resume.name });
+  const authorName = pickAuthorName(author, resume.name);
+  const stampedBlob = await applyDocxMetadata(blob, { template, editingTime, authorName });
   const fileName = buildResumeFileName(resume.targetCompany, resume.targetTitle, resume.name);
   downloadBlob(stampedBlob, fileName);
   return fileName;
+}
+
+// A Word upload's own last editor or author wins; PDFs and nameless Word files use the name on the resume
+function pickAuthorName({ inject, docxAuthor }: AuthorChoice, resumeName: string): string | null {
+  if (!inject) return null;
+  return docxAuthor ?? resumeName;
 }
 
 async function fetchMetadataTemplate(): Promise<MetadataTemplate> {
