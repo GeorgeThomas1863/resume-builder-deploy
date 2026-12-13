@@ -104,7 +104,6 @@ function resolveScreenedResume(run: Run, text: string, draft: AiResume): AiResum
     return stripAudit(draft);
   }
   reportProgress(run, `Check done in ${formatSeconds(run.passes[1]!.elapsedMs)}. Building your Word file…`);
-  run.report({ type: "audit", audit: screened.audit });
   return stripAudit(screened);
 }
 

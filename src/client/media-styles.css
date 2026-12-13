@@ -77,15 +77,12 @@
     font-size: 1.4rem;
   }
 
-  .loading-text {
-    font-size: 15px;
-    padding: 0 1rem;
-    text-align: center;
+  .loading-card {
+    padding: 20px;
   }
 
-  .spinner {
-    width: 50px;
-    height: 50px;
+  .loading-text {
+    font-size: 19px;
   }
 }
 
@@ -153,20 +150,9 @@
     font-size: 16px;
   }
 
-  .loading-text {
-    font-size: 14px;
-    padding: 0 0.75rem;
-  }
-
   .modal-title {
     font-size: 1.1rem;
     margin: 0 0 1rem 0;
-  }
-
-  .spinner {
-    width: 45px;
-    height: 45px;
-    border-width: 5px;
   }
 }
 
@@ -240,18 +226,6 @@
   .password-toggle-btn svg {
     width: 18px;
     height: 18px;
-  }
-
-  .loading-text {
-    font-size: 13px;
-    padding: 0 0.5rem;
-    line-height: 1.3;
-  }
-
-  .spinner {
-    width: 40px;
-    height: 40px;
-    border-width: 4px;
   }
 }
 
@@ -342,14 +316,12 @@
     font-size: 1.35rem;
   }
 
-  .loading-text {
-    font-size: 14px;
-    padding: 0 0.875rem;
+  .loading-card {
+    padding: 20px;
   }
 
-  .spinner {
-    width: 45px;
-    height: 45px;
+  .loading-text {
+    font-size: 19px;
   }
 }
 
@@ -442,17 +414,6 @@
   .password-input {
     padding: 11px 44px 11px 13px;
     font-size: 16px;
-  }
-
-  .loading-text {
-    font-size: 13px;
-    padding: 0 0.75rem;
-  }
-
-  .spinner {
-    width: 42px;
-    height: 42px;
-    border-width: 5px;
   }
 
   .toggle-wrapper {

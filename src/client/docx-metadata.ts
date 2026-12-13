@@ -6,7 +6,9 @@ export type EditingTime = { include: boolean; minutes: number | null };
 type MetadataOptions = { template: MetadataTemplate; editingTime: EditingTime; authorName: string | null };
 const CORE_PATH = "docProps/core.xml";
 const APP_PATH = "docProps/app.xml";
-const EDITING_ERROR = 'Document editing time must be "auto" or a non-negative whole number of minutes.';
+// About two years. Far larger values push the created date outside what a Date can hold, and stamping then fails
+const MAX_EDITING_MINUTES = 1_000_000;
+const EDITING_ERROR = `Document editing time must be "auto" or a whole number of minutes from 0 to ${MAX_EDITING_MINUTES}.`;
 const CREATED_PATTERN = /<dcterms:created\b[^>]*(?:\/>|>[^<]*<\/dcterms:created>)/;
 const MODIFIED_PATTERN = /<dcterms:modified\b[^>]*(?:\/>|>[^<]*<\/dcterms:modified>)/;
 const TOTAL_TIME_PATTERN = /<TotalTime>\d*<\/TotalTime>|<TotalTime\s*\/>/;
@@ -25,7 +27,7 @@ export function resolveEditingTime(include: boolean, raw: string): EditingTime {
   const text = raw == null ? "" : String(raw).trim();
   if (text === "" || text.toLowerCase() === "auto") return { include, minutes: null };
   const minutes = Number(text);
-  if (!/^\d+$/.test(text) || !Number.isSafeInteger(minutes)) throw new Error(EDITING_ERROR);
+  if (!/^\d+$/.test(text) || minutes > MAX_EDITING_MINUTES) throw new Error(EDITING_ERROR);
   return { include, minutes };
 }
 
@@ -43,11 +45,13 @@ function copyTemplate(zip: JSZip, template: MetadataTemplate): void {
   if (template.appXml !== null) zip.file(APP_PATH, template.appXml);
 }
 
+// The created date starts as far back as the editing time, so the clamp never cuts a chosen number;
+// "auto" (null) picks a random 10-29 minutes
 async function stampEditingTime(zip: JSZip, minutes: number | null): Promise<void> {
-  const offset = Math.floor(Math.random() * 20) + 10;
+  const editingMinutes = minutes ?? Math.floor(Math.random() * 20) + 10;
   const now = new Date();
-  await stampDates(zip, new Date(now.getTime() - offset * 60000), now);
-  await editZipText(zip, APP_PATH, xml => insertTotalTime(xml, minutes ?? offset));
+  await stampDates(zip, new Date(now.getTime() - editingMinutes * 60000), now);
+  await editZipText(zip, APP_PATH, xml => insertTotalTime(xml, editingMinutes));
   await clampTotalTime(zip);
 }
 

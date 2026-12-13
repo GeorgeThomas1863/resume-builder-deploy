@@ -177,12 +177,12 @@ h3 {
   align-items: center;
 }
 
-/* Two labelled groups: Document only as wide as its settings, Models with the four dropdowns takes the rest */
+/* Two labelled groups, Document and Models, each half the width */
 #model-options-list-item {
   margin-top: 0.5rem;
   margin-bottom: 0.5rem;
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   column-gap: 2rem;
   row-gap: 1.5rem;
   align-items: start;
@@ -211,26 +211,71 @@ h3 {
   margin-top: 0.5rem;
 }
 
-/* Labels break at their own newlines, so a long label stays two short lines
-   instead of widening the Document column and squeezing the model dropdowns */
+/* Labels fill the Document column's width and wrap only when they run out of room */
 .option-line .form-label {
   margin: 0;
   cursor: pointer;
-  white-space: pre-line;
   line-height: 1.25;
 }
 
+/* Starts at the same left edge as the switches above it */
 .option-entry {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 0.4rem;
-  margin-top: 0.25rem;
+  margin-top: 0.45rem;
   transition: opacity 0.2s, visibility 0.2s;
 }
 
+/* Editing time presets: one grey track, the chosen button raised in white */
+.preset-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  background: #eef0f3;
+  border-radius: 8px;
+}
+
+.preset-button {
+  padding: 5px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #4b5563;
+  font-family: "Inter", sans-serif;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.preset-button:hover {
+  color: #111827;
+}
+
+.preset-button.active {
+  background: #ffffff;
+  color: #2563a8;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+.preset-button:focus-visible {
+  outline: 2px solid #2563a8;
+  outline-offset: 1px;
+}
+
+.option-custom {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
 #editing-minutes-input {
-  width: 5rem;
-  padding: 7px 10px;
+  width: 5.5rem;
+  padding: 5px 10px;
+  font-size: 0.85rem;
 }
 
 .option-unit {
@@ -318,7 +363,7 @@ h3 {
 
 .form-label {
   display: block;
-  font-size: 0.9rem;
+  font-size: 14px;
   font-weight: 600;
   color: #374151;
   margin-bottom: 0.1rem;
@@ -352,6 +397,13 @@ h3 {
   background-repeat: no-repeat;
   background-position: right 14px center;
   padding-right: 40px;
+}
+
+/* Compact model dropdowns at every screen size; the id outranks the screen-size rules in media-styles.css */
+#model-options-list-item .form-select {
+  padding-top: 6px;
+  padding-bottom: 6px;
+  font-size: 14px;
 }
 
 .form-input:hover,
@@ -656,24 +708,102 @@ h3 {
   left: 0;
   width: 100%;
   height: 100%;
-  background: rgba(255, 255, 255, 0.95);
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(4px);
   z-index: 9999;
   align-items: center;
   justify-content: center;
-  flex-direction: column;
 }
 
 .loading-overlay.active {
   display: flex;
 }
 
-.spinner {
-  width: 60px;
-  height: 60px;
-  border: 6px solid #e8e8e8;
-  border-top-color: #555;
+.loading-card {
+  width: 520px;
+  max-width: 92%;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+  padding: 28px;
+}
+
+.loading-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.loading-text {
+  font-size: 22px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.loading-timer {
+  flex: none;
+  font-size: 14px;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.loading-subtitle {
+  margin: 4px 0 20px;
+  font-size: 14px;
+  color: #64748b;
+}
+
+.loading-subtitle:empty,
+.loading-overlay.result-mode .loading-subtitle {
+  display: none;
+}
+
+.loading-overlay.result-mode .loading-card-header {
+  margin-bottom: 16px;
+}
+
+.loading-steps:empty {
+  display: none;
+}
+
+.loading-row {
+  display: flex;
+  gap: 14px;
+  padding: 12px 0;
+  border-top: 1px solid #f1f5f9;
+}
+
+.loading-row-icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 2px solid #cbd5e1;
   border-radius: 50%;
-  animation: spin 1.2s linear infinite;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.loading-row[data-state="active"] .loading-row-icon {
+  border-color: #cfe0f3;
+  border-top-color: #2563a8;
+  animation: spin 0.9s linear infinite;
+}
+
+.loading-row[data-state="done"] .loading-row-icon {
+  border-color: #16a34a;
+  background: #16a34a;
+}
+
+.loading-row[data-state="failed"] .loading-row-icon {
+  border-color: #dc2626;
+  background: #dc2626;
 }
 
 @keyframes spin {
@@ -682,72 +812,40 @@ h3 {
   }
 }
 
-.loading-text {
-  margin-top: 20px;
-  color: #666;
+.loading-row-label {
   font-size: 16px;
-  font-weight: 500;
-}
-
-.loading-overlay.result-mode .spinner,
-.loading-overlay.result-mode .loading-text {
-  display: none;
-}
-
-.loading-steps {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 90%;
-  max-width: 640px;
-  max-height: 45vh;
-  overflow-y: auto;
-  margin: 20px 0;
-  color: #444;
-  font-size: 15px;
-  line-height: 1.45;
-  text-align: left;
-}
-
-.loading-steps:empty {
-  display: none;
-}
-
-.loading-step::before {
-  content: "• ";
-  color: #2563a8;
-}
-
-.loading-audit {
-  padding: 12px 14px;
-  background: #f7f7f7;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-}
-
-.loading-audit-title {
   font-weight: 600;
-  margin-bottom: 6px;
+  color: #94a3b8;
 }
 
-.loading-audit-body {
-  white-space: pre-wrap;
+.loading-row:not([data-state="pending"]) .loading-row-label {
+  color: #0f172a;
+}
+
+.loading-step {
+  margin-top: 2px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: #64748b;
   overflow-wrap: anywhere;
+}
+
+.loading-step:empty {
+  display: none;
+}
+
+.loading-row-text:not(:has(.loading-row-label)) .loading-step {
+  margin-top: 1px;
+  font-size: 15px;
+  color: #334155;
 }
 
 .run-result-panel {
   display: none;
-  flex-direction: column;
   align-items: center;
-  gap: 1.5rem;
-  background: #fff;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
-  padding: 2rem;
-  max-width: 480px;
-  width: 90%;
-  text-align: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 18px;
 }
 
 .loading-overlay.result-mode .run-result-panel {
@@ -755,7 +853,7 @@ h3 {
 }
 
 .run-result-message {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 500;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -770,32 +868,53 @@ h3 {
 }
 
 .run-result-ok-btn {
-  min-width: 140px;
-  padding: 12px 24px;
+  flex: none;
+  min-width: 110px;
+  padding: 10px 22px;
   font-family: "Roboto Condensed", sans-serif;
   font-size: 15px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 1px;
   color: #ffffff;
   background: #2563a8;
   border: none;
   border-radius: 8px;
   cursor: pointer;
-  transition: all 0.3s ease;
-  box-shadow: 0 4px 12px rgba(74, 144, 226, 0.25);
+  transition: background 0.2s ease;
 }
 
 .run-result-ok-btn:hover {
-  background: linear-gradient(135deg, #3573b8 0%, #2563a8 100%);
-  transform: translateY(-2px);
-  box-shadow: 0 6px 16px rgba(74, 144, 226, 0.35);
+  background: #1d5398;
 }
 
 .run-result-ok-btn:active {
-  transform: translateY(0);
-  background: linear-gradient(135deg, #1d5398 0%, #164388 100%);
-  box-shadow: 0 2px 8px rgba(74, 144, 226, 0.25);
+  background: #164388;
+}
+
+.run-result-actions {
+  flex: none;
+  display: flex;
+  gap: 10px;
+}
+
+.run-result-download-btn {
+  padding: 10px 18px;
+  font-family: "Roboto Condensed", sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  color: #2563a8;
+  background: #ffffff;
+  border: 1px solid #2563a8;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.run-result-download-btn:hover {
+  background: #eff6ff;
+}
+
+.run-result-download-btn:active {
+  background: #dbeafe;
 }
 
 /* UPDATE MODELS (inside the expanded Options area) */

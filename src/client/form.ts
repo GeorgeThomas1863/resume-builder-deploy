@@ -78,10 +78,10 @@ function buildOptionsRow(): HTMLElement {
 }
 
 function buildDocumentGroup(): HTMLElement {
-  const group = buildOptionsGroup("document-options", "Document");
-  group.append(buildSwitchLine("verbose-checkbox-div", "verbose-checkbox", "Verbose Resume (2-Page)"));
-  group.append(buildSwitchLine("author-name-line", "author-name-checkbox", "Inject a Document\nAuthor Name?"));
-  group.append(buildSwitchLine("editing-time-line", "editing-time-checkbox", "Inject a Document\nEditing Time?"), buildEditingMinutesEntry());
+  const group = buildOptionsGroup("document-options", "Document Output");
+  group.append(buildSwitchLine("verbose-checkbox-div", "verbose-checkbox", "Verbose Resume (2+ Pages)"));
+  group.append(buildSwitchLine("author-name-line", "author-name-checkbox", "Inject a Document Author Name?"));
+  group.append(buildSwitchLine("editing-time-line", "editing-time-checkbox", "Inject a Document Editing Time?"), buildEditingMinutesEntry());
   return group;
 }
 
@@ -118,25 +118,51 @@ function buildSwitchLine(lineId: string, checkboxId: string, text: string): HTML
   return line;
 }
 
+// Preset buttons fill in the minutes box; the box itself shows only for Custom
+const EDITING_PRESETS = [
+  { minutes: "auto", text: "Random" },
+  { minutes: "30", text: "30m" },
+  { minutes: "60", text: "60m" },
+  { minutes: "custom", text: "Custom…" },
+];
+
 function buildEditingMinutesEntry(): HTMLElement {
   const entry = createElement("div", "editing-minutes-entry", "option-entry");
+  const presets = createElement("div", "editing-presets", "preset-group");
+  presets.setAttribute("role", "group");
+  presets.setAttribute("aria-label", "Document editing time");
+  for (const preset of EDITING_PRESETS) {
+    const button = buildButton("", "preset-button", preset.text, "editing-preset");
+    button.dataset.minutes = preset.minutes;
+    const isActive = preset.minutes === "auto";
+    button.classList.toggle("active", isActive);
+    button.setAttribute("aria-pressed", String(isActive));
+    presets.append(button);
+  }
+  entry.append(presets, buildCustomMinutes());
+  return entry;
+}
+
+function buildCustomMinutes(): HTMLElement {
+  const custom = createElement("div", "editing-minutes-custom", "option-custom hidden");
   const input = createElement("input", "editing-minutes-input", "form-input");
   input.type = "text";
-  input.placeholder = "auto";
+  input.inputMode = "numeric";
+  input.placeholder = "minutes";
   input.value = "auto";
   input.setAttribute("aria-label", "Document editing time in minutes");
   const unit = createElement("span", "", "option-unit");
   unit.textContent = "min";
-  entry.append(input, unit);
-  return entry;
+  custom.append(input, unit);
+  return custom;
 }
 
 function buildJobRow(): HTMLElement {
   const row = createElement("li", "paste-job-list-item", "form-list-item");
   const textarea = createElement("textarea", "paste-job-input", "form-textarea");
-  textarea.rows = 7;
+  textarea.rows = 20;
   textarea.name = textarea.id;
-  textarea.placeholder = "[Paste the ENTIRE job description here]";
+  textarea.placeholder = "[Paste the ENTIRE description of a job you want to apply to here]";
   row.append(buildLabel(textarea.id, "Job Description"), textarea);
   return row;
 }

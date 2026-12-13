@@ -73,6 +73,23 @@ function dispatchMainClick(event: MouseEvent): void {
   if (label === "modelOptionsToggle") toggleModelOptions();
   if (label === "submit-button") void submitResume();
   if (label === "update-models") void requestModelUpdate();
+  if (label === "editing-preset") selectEditingPreset(event.target.closest<HTMLElement>("[data-label]"));
+}
+
+// A preset writes its minutes into the box; Custom empties the box and shows it for typing
+function selectEditingPreset(chosen: HTMLElement | null): void {
+  if (!chosen) return;
+  const minutes = chosen.dataset.minutes ?? "auto";
+  const isCustom = minutes === "custom";
+  for (const button of document.querySelectorAll<HTMLElement>("#editing-presets .preset-button")) {
+    const isActive = button === chosen;
+    button.classList.toggle("active", isActive);
+    button.setAttribute("aria-pressed", String(isActive));
+  }
+  getInput<HTMLElement>("editing-minutes-custom").classList.toggle("hidden", !isCustom);
+  const input = getInput<HTMLInputElement>("editing-minutes-input");
+  input.value = isCustom ? "" : minutes;
+  if (isCustom) input.focus();
 }
 
 function dispatchMainChange(event: Event): void {

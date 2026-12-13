@@ -24,7 +24,7 @@ export interface SubmitRequest {
 export type SubmitResponse = { success: true; resume: AiResume } | { success: false; error: string };
 
 // POST /submit answers a valid request with one JSON event per line while the AI passes run.
-export type SubmitProgressEvent = { type: "progress"; message: string } | { type: "audit"; audit: string };
+export type SubmitProgressEvent = { type: "progress"; message: string };
 export type SubmitEvent = SubmitProgressEvent | { type: "done"; resume: AiResume } | { type: "error"; error: string };
 
 export interface MetadataTemplate {

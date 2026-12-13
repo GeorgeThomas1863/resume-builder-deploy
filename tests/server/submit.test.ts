@@ -46,7 +46,6 @@ it("streams progress then the resume, and defaults screener fields", async () =>
   const logs = [vi.spyOn(console, "log"), vi.spyOn(console, "warn"), vi.spyOn(console, "error")];
   vi.mocked(generateResume).mockImplementationOnce(async (_request, report) => {
     report({ type: "progress", message: "Writing a tailored draft" });
-    report({ type: "audit", audit: "Fixed the summary" });
     return { summary: "Test" } as never;
   });
   const response = await submit({});
@@ -55,7 +54,6 @@ it("streams progress then the resume, and defaults screener fields", async () =>
   expect(response.headers.get("x-accel-buffering")).toBe("no");
   const events = [
     { type: "progress", message: "Writing a tailored draft" },
-    { type: "audit", audit: "Fixed the summary" },
     { type: "done", resume: { summary: "Test" } },
   ];
   expect(await readEvents(response)).toEqual(events);

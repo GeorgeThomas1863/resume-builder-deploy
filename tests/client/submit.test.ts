@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { saveStoredResume } from "../../src/client/resume-input.ts";
 import { submitResume } from "../../src/client/submit.ts";
-import { displayLoading, displayLoadingAudit, displayLoadingStep, displayResult, removeLoading } from "../../src/client/loading.ts";
+import { displayLoading, displayLoadingStep, displayResult, removeLoading } from "../../src/client/loading.ts";
 import { buildResumeDocx } from "../../src/client/resume-docx.ts";
 import { applyDocxMetadata } from "../../src/client/docx-metadata.ts";
 import { downloadBlob } from "../../src/client/download.ts";
@@ -50,6 +50,11 @@ describe("browser submission", () => {
     expect(applyDocxMetadata).toHaveBeenCalledWith(expect.any(Blob), { template: { coreXml: null, appXml: null }, editingTime: { include: true, minutes: null }, authorName: "Alex Test" });
     expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), expect.stringMatching(/^Example_Engineer_Resume_Test_\w{3}\d{4}\.docx$/));
     expect(document.getElementById("run-result-message")?.textContent).toMatch(/^Success — downloaded Example_/);
+    const downloadAgain = document.querySelector<HTMLButtonElement>(".run-result-download-btn")!;
+    expect(downloadAgain.hidden).toBe(false);
+    downloadAgain.click();
+    expect(downloadBlob).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(downloadBlob).mock.calls[1]).toEqual(vi.mocked(downloadBlob).mock.calls[0]);
   });
 
   it("still downloads when the metadata template cannot be loaded", async () => {
@@ -87,19 +92,18 @@ describe("browser submission", () => {
   it("shows editing validation before checking for a stored resume", async () => {
     setValue("editing-minutes-input", "-1");
     await submitResume();
-    expect(document.getElementById("run-result-message")?.textContent).toBe('Document editing time must be "auto" or a non-negative whole number of minutes.');
+    expect(document.getElementById("run-result-message")?.textContent).toBe('Document editing time must be "auto" or a whole number of minutes from 0 to 1000000.');
     expect(alert).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("clears the last run's steps and findings before showing an editing validation error", async () => {
+  it("clears the last run's steps before showing an editing validation error", async () => {
     displayLoading("Previous run");
     displayLoadingStep("Writing a tailored draft…");
-    displayLoadingAudit("Old findings");
     removeLoading();
     setValue("editing-minutes-input", "-1");
     await submitResume();
-    expect(document.getElementById("run-result-message")?.textContent).toBe('Document editing time must be "auto" or a non-negative whole number of minutes.');
+    expect(document.getElementById("run-result-message")?.textContent).toBe('Document editing time must be "auto" or a whole number of minutes from 0 to 1000000.');
     expect(document.getElementById("loading-steps")?.children.length).toBe(0);
   });
 
@@ -138,20 +142,18 @@ describe("browser submission", () => {
     expect(vi.mocked(buildResumeDocx).mock.calls[0]![0].summary).toBe("Founder of Test Labs; reach alex@example.test");
   });
 
-  it("shows each progress step and the checking pass's findings with the real name put back", async () => {
+  it("shows the three named steps, all ticked when the run finishes", async () => {
     saveStoredResume({ fileName: "source.docx", text: "Alex Test\nalex@example.test", docxAuthor: null, personal });
     fetchMock.mockResolvedValueOnce(streamReply([
       { type: "progress", message: "Writing a tailored draft with gpt-6.1-terra…" },
-      { type: "audit", audit: "Kept [NAME]'s title; added Kubernetes" },
       { type: "done", resume },
     ], 7));
     fetchMock.mockResolvedValueOnce(Response.json({ coreXml: null, appXml: null }));
     await submitResume();
-    expect(document.querySelector(".loading-text")?.textContent).toBe("Processing your garbage, should take 30-60 seconds, inshaAllah");
-    expect(document.querySelector(".loading-step")?.textContent).toBe("Writing a tailored draft with gpt-6.1-terra…");
-    expect(document.querySelector(".loading-audit-body")?.textContent).toBe("Kept Alex Test's title; added Kubernetes");
-    vi.advanceTimersByTime(15000);
-    expect(document.getElementById("loading-overlay")?.classList.contains("active")).toBe(true);
+    expect(document.querySelector(".loading-text")?.textContent).toBe("Your new resume is ready (you're welcome)");
+    expect(document.querySelector(".loading-subtitle")?.textContent).toBe("Usually takes 60-90 seconds total inshaAllah.");
+    expect(rowStates()).toEqual(["done", "done", "done"]);
+    expect(document.querySelectorAll(".loading-row-label")[2]?.textContent).toBe("Building your finished resume");
   });
 
   it("alerts when there is no stored resume", async () => {
@@ -173,6 +175,7 @@ describe("browser submission", () => {
     await submitResume();
     expect(document.getElementById("run-result-message")?.textContent).toBe(message);
     expect(downloadBlob).not.toHaveBeenCalled();
+    expect(document.querySelector<HTMLButtonElement>(".run-result-download-btn")?.hidden).toBe(true);
   });
 });
 
@@ -188,16 +191,59 @@ describe("loading overlay", () => {
     expect(document.getElementById("loading-overlay")?.classList.contains("active")).toBe(false);
   });
 
-  it("dismisses success after fifteen seconds and resets the next loading state", () => {
+  it("ticks off each named stage as the server's messages arrive", () => {
+    displayLoading("Fixing your garbage", { stages: ["Draft", "Check", "Build"] });
+    expect(rowStates()).toEqual(["pending", "pending", "pending"]);
+    displayLoadingStep("Writing a tailored draft with builder…");
+    displayLoadingStep("First draft done in 24s. Checking it against the job with screen…");
+    expect(rowStates()).toEqual(["done", "active", "pending"]);
+    expect(rowDetails()).toEqual(["First draft done in 24s", "Checking it against the job with screen…", ""]);
+    displayLoadingStep("The checking pass failed, so you are getting the first draft.");
+    expect(rowStates()).toEqual(["done", "done", "active"]);
+    expect(rowDetails()[1]).toBe("The checking pass failed, so you are getting the first draft.");
     displayResult("Success", true);
-    vi.advanceTimersByTime(14999);
+    expect(rowStates()).toEqual(["done", "done", "done"]);
+    expect(rowDetails()[2]).toBe("");
+  });
+
+  it("marks the stage a run failed on and shows the error title", () => {
+    displayLoading("Fixing your garbage", { stages: ["Draft", "Check", "Build"] });
+    displayLoadingStep("Writing a tailored draft with builder…");
+    displayResult("Provider unavailable", false);
+    expect(rowStates()).toEqual(["failed", "pending", "pending"]);
+    expect(document.querySelector(".loading-text")?.textContent).toBe("Something went wrong");
+  });
+
+  it("shows the elapsed time while running and hides it with the result", () => {
+    displayLoading("Fixing your garbage");
+    vi.advanceTimersByTime(65000);
+    expect(document.querySelector(".loading-timer")?.textContent).toBe("1:05 elapsed");
+    displayResult("Success", true);
+    expect(document.querySelector(".loading-timer")?.textContent).toBe("");
+  });
+
+  it("keeps a success open until Done is clicked, then resets the next loading state", () => {
+    displayResult("Success", true);
+    vi.advanceTimersByTime(600000);
     expect(document.getElementById("loading-overlay")?.classList.contains("active")).toBe(true);
-    vi.advanceTimersByTime(1);
+    (document.querySelector(".run-result-ok-btn") as HTMLButtonElement).click();
     expect(document.getElementById("loading-overlay")?.classList.contains("active")).toBe(false);
     displayLoading("Checking things");
     expect(document.getElementById("loading-overlay")?.classList.contains("result-mode")).toBe(false);
   });
 });
+
+function rowStates(): string[] {
+  const states: string[] = [];
+  for (const row of document.querySelectorAll<HTMLElement>(".loading-row")) states.push(row.dataset.state ?? "");
+  return states;
+}
+
+function rowDetails(): string[] {
+  const details: string[] = [];
+  for (const detail of document.querySelectorAll(".loading-row .loading-step")) details.push(detail.textContent ?? "");
+  return details;
+}
 
 // Splits the body into small chunks so events arrive across several reads, as they do from a real server.
 function streamReply(events: unknown[], chunkSize = 1000): Response {

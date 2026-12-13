@@ -16,6 +16,7 @@ type PdfLoader = () => Promise<typeof import("pdfjs-dist")>;
 const DOCX_LIBRARY_PLACEHOLDER_AUTHOR = "Un-named";
 const CORE_PROPERTIES_NAMESPACE = "http://schemas.openxmlformats.org/package/2006/metadata/core-properties";
 const DUBLIN_CORE_NAMESPACE = "http://purl.org/dc/elements/1.1/";
+const HTML_BLOCK_TAGS = new Set(["P", "H1", "H2", "H3", "H4", "H5", "H6", "LI", "TD", "TH"]);
 
 export async function readResumeFile(file: File, loadPdf: PdfLoader = loadBrowserPdf): Promise<ResumeInput> {
   checkFileSize(file);
@@ -59,9 +60,21 @@ async function extractResumeText(extension: "docx" | "pdf", arrayBuffer: ArrayBu
   return extractPdfText(arrayBuffer, loadPdf);
 }
 
+// Mammoth's raw text drops Word line breaks (Shift+Enter), which would join header items such as a phone and a link
+// into one unmatched run. Its HTML keeps them as <br>, so the text is read from the HTML instead. Images are skipped
 async function extractDocxText(arrayBuffer: ArrayBuffer): Promise<string> {
-  const result = await (mammothBrowser as typeof mammoth).extractRawText({ arrayBuffer });
-  return result.value;
+  const mammothLibrary = mammothBrowser as typeof mammoth;
+  const convertImage = mammothLibrary.images.imgElement(async () => ({ src: "" }));
+  const result = await mammothLibrary.convertToHtml({ arrayBuffer }, { convertImage });
+  return readHtmlText(new DOMParser().parseFromString(result.value, "text/html").body);
+}
+
+function readHtmlText(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
+  if (node.nodeName === "BR") return "\n";
+  let text = "";
+  for (const child of node.childNodes) text += readHtmlText(child);
+  return HTML_BLOCK_TAGS.has(node.nodeName) ? `${text}\n\n` : text;
 }
 
 async function extractPdfText(arrayBuffer: ArrayBuffer, loadPdf: PdfLoader): Promise<string> {

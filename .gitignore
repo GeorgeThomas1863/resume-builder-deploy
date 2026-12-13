@@ -23,6 +23,7 @@ config/
 .playwright-mcp/
 .remember/
 todo.txt
+tocopy.txt
 
 # Real resumes dropped in the root while testing (fixtures live in tests/)
 /*.docx

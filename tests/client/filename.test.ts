@@ -1,7 +1,28 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { buildResumeFileName } from "../../src/client/filename.ts";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { buildResumeFileName, numberRepeatDownload } from "../../src/client/filename.ts";
 
-afterEach(() => vi.useRealTimers());
+beforeEach(() => localStorage.clear());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+it("numbers repeat downloads of the same name and leaves new names plain", () => {
+  expect(numberRepeatDownload("A_Resume_Dec2026.docx")).toBe("A_Resume_Dec2026.docx");
+  expect(numberRepeatDownload("A_Resume_Dec2026.docx")).toBe("A_Resume_Dec2026_1.docx");
+  expect(numberRepeatDownload("A_Resume_Dec2026.docx")).toBe("A_Resume_Dec2026_2.docx");
+  expect(numberRepeatDownload("B_Resume_Dec2026.docx")).toBe("B_Resume_Dec2026.docx");
+});
+
+it("ignores unreadable or blocked storage", () => {
+  localStorage.setItem("resumeDownloadCounts", "not json");
+  expect(numberRepeatDownload("A.docx")).toBe("A.docx");
+  expect(numberRepeatDownload("A.docx")).toBe("A_1.docx");
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("full");
+  });
+  expect(numberRepeatDownload("C.docx")).toBe("C.docx");
+});
 it("uses first three title words and last name with RB sanitization", () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date(2026, 11, 11));

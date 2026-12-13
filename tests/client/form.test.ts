@@ -93,21 +93,41 @@ describe("ported form", () => {
 
   it("groups document settings and all model choices inside the options panel", () => {
     const panel = input("model-options-list-item");
-    expect(input("document-options").querySelector(".options-heading")?.textContent).toBe("Document");
+    expect(input("document-options").querySelector(".options-heading")?.textContent).toBe("Document Output");
     expect(input("models-options").querySelector(".options-heading")?.textContent).toBe("Models");
     expect(input("document-options").contains(input("verbose-checkbox"))).toBe(true);
     for (const id of ["ai-type-select", "model-select", "screener-ai-type-select", "screener-model-select", "update-models-button"]) {
       expect(input("models-options").contains(input(id))).toBe(true);
     }
     expect(panel.contains(input("models-options"))).toBe(true);
-    expect(document.querySelector('label[for="editing-time-checkbox"]')?.textContent).toBe("Inject a Document\nEditing Time?");
+    expect(document.querySelector('label[for="editing-time-checkbox"]')?.textContent).toBe("Inject a Document Editing Time?");
+  });
+
+  it("fills the minutes box from the editing time presets and shows the box only for Custom", () => {
+    const minutes = input<HTMLInputElement>("editing-minutes-input");
+    const custom = input("editing-minutes-custom");
+    const preset = (value: string) => document.querySelector<HTMLButtonElement>(`#editing-presets [data-minutes="${value}"]`)!;
+    expect(minutes.value).toBe("auto");
+    expect(preset("auto").getAttribute("aria-pressed")).toBe("true");
+    expect(custom.classList.contains("hidden")).toBe(true);
+    preset("60").click();
+    expect(minutes.value).toBe("60");
+    expect(preset("60").classList.contains("active")).toBe(true);
+    expect(preset("auto").getAttribute("aria-pressed")).toBe("false");
+    preset("custom").click();
+    expect(custom.classList.contains("hidden")).toBe(false);
+    expect(minutes.value).toBe("");
+    expect(document.activeElement).toBe(minutes);
+    preset("auto").click();
+    expect(minutes.value).toBe("auto");
+    expect(custom.classList.contains("hidden")).toBe(true);
   });
 
   it("offers the author name switch, on by default, between verbose and editing time", () => {
     const switches = input("document-options").querySelectorAll<HTMLInputElement>(".switch");
     expect([...switches].map(control => control.id)).toEqual(["verbose-checkbox", "author-name-checkbox", "editing-time-checkbox"]);
     expect(input<HTMLInputElement>("author-name-checkbox").checked).toBe(true);
-    expect(document.querySelector('label[for="author-name-checkbox"]')?.textContent).toBe("Inject a Document\nAuthor Name?");
+    expect(document.querySelector('label[for="author-name-checkbox"]')?.textContent).toBe("Inject a Document Author Name?");
   });
 
   it("puts the options toggle beside the upload button", () => {

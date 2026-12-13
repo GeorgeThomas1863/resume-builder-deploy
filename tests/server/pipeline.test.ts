@@ -34,7 +34,7 @@ it("accepts a fenced builder draft and strips its audit on fallback", async () =
   await expect(generateResume(request, report)).resolves.toEqual(draft);
   expect(report).toHaveBeenLastCalledWith({ type: "progress", message: "The checking pass failed, so you are getting the first draft." });
 });
-it("reports each step and the screener's findings in order", async () => {
+it("reports each step in order and never sends the screener's findings", async () => {
   send.mockResolvedValueOnce(reply(JSON.stringify(draft))).mockResolvedValueOnce(reply(JSON.stringify({ ...draft, audit: "WEAK summary: fixed" })));
   await generateResume(request, report);
   const events = report.mock.calls.map(call => call[0]);
@@ -42,8 +42,8 @@ it("reports each step and the screener's findings in order", async () => {
     { type: "progress", message: "Writing a tailored draft with builder…" },
     { type: "progress", message: expect.stringMatching(/^First draft done in \d+s\. Checking it against the job with screen…$/) },
     { type: "progress", message: expect.stringMatching(/^Check done in \d+s\. Building your Word file…$/) },
-    { type: "audit", audit: "WEAK summary: fixed" },
   ]);
+  expect(JSON.stringify(events)).not.toContain("WEAK summary");
 });
 it("logs tokens and cost for each pass and the run total", async () => {
   const usage = { inputTokens: 1_000_000, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 100_000 };

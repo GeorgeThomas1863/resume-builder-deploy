@@ -10,15 +10,23 @@ vi.stubGlobal("Blob", NodeBlob);
 const EMPTY_TEMPLATE: MetadataTemplate = { coreXml: null, appXml: null };
 afterEach(() => vi.restoreAllMocks());
 
-it.each([null, 0, 5, 20, 999999])("stamps dates and clamps TotalTime for %s", async (minutes) => {
+it.each([null, 0, 5, 30, 60, 999999])("stamps the chosen editing time with dates that span it for %s", async (minutes) => {
   vi.spyOn(Math, "random").mockReturnValue(0.5);
+  const expected = minutes ?? 20;
   const zip = await stamp(included(minutes));
   const core = await zip.file("docProps/core.xml")!.async("string");
   const created = core.match(/<dcterms:created[^>]*>([^<]*)/)![1]!;
   const modified = core.match(/<dcterms:modified[^>]*>([^<]*)/)![1]!;
   expect(created).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
-  expect(Date.parse(modified) - Date.parse(created)).toBe(20 * 60000);
-  expect(await zip.file("docProps/app.xml")!.async("string")).toContain(`<TotalTime>${Math.min(minutes ?? 20, 20)}</TotalTime>`);
+  expect(Date.parse(modified) - Date.parse(created)).toBe(expected * 60000);
+  expect(await zip.file("docProps/app.xml")!.async("string")).toContain(`<TotalTime>${expected}</TotalTime>`);
+});
+
+it("clamps TotalTime to the date gap when the template has no dates to stamp", async () => {
+  const template = await buildTemplate();
+  template.coreXml = template.coreXml!.replace(/<dcterms:created[^>]*>[^<]*<\/dcterms:created>/, "").replace(/<dcterms:modified[^>]*>[^<]*<\/dcterms:modified>/, "");
+  const zip = await stamp(included(60), template);
+  expect(await zip.file("docProps/app.xml")!.async("string")).toContain("<TotalTime>0</TotalTime>");
 });
 
 it.each([false, true])("leaves out editing time and both dates when switched off, template=%s", async (useTemplate) => {
@@ -75,8 +83,8 @@ it("returns invalid documents unchanged and logs the error name and message", as
 
 it("validates editing minutes with the exact user message", () => {
   for (const raw of ["", "AUTO", " auto "]) expect(resolveEditingTime(true, raw)).toEqual(included(null));
-  for (const raw of ["0", "45", "9007199254740991"]) expect(resolveEditingTime(true, raw)).toEqual(included(Number(raw)));
-  for (const raw of ["-1", "1.5", "banana", "9007199254740992", "9".repeat(309)]) expect(() => resolveEditingTime(true, raw)).toThrow('Document editing time must be "auto" or a non-negative whole number of minutes.');
+  for (const raw of ["0", "45", "1000000"]) expect(resolveEditingTime(true, raw)).toEqual(included(Number(raw)));
+  for (const raw of ["-1", "1.5", "banana", "1000001", "9007199254740991", "9".repeat(309)]) expect(() => resolveEditingTime(true, raw)).toThrow('Document editing time must be "auto" or a whole number of minutes from 0 to 1000000.');
 });
 
 it("ignores the minutes box when editing time is switched off", () => {

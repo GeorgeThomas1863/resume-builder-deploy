@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { Document, Packer, Paragraph } from "docx";
+import { Document, Packer, Paragraph, TextRun } from "docx";
 import JSZip from "jszip";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -51,6 +51,13 @@ describe("resume extraction", () => {
 
   it("rejects the renamed plain-text PDF fixture", async () => {
     await expect(readResumeFile(await loadFixture("not-a-resume.pdf"))).rejects.toThrowError(/^Only DOCX and PDF files are allowed$/);
+  });
+
+  it("keeps Word line breaks (Shift+Enter) so header items stay apart and are detected", async () => {
+    const header = new Paragraph({ children: [new TextRun("Pat Lee"), new TextRun({ text: "555-010-9999", break: 1 }), new TextRun({ text: "linkedin.com/in/pat-lee", break: 1 })] });
+    const document = new Document({ sections: [{ children: [header, new Paragraph("Summary")] }] });
+    const file = createTestFile([new Uint8Array(await Packer.toBuffer(document))], "breaks.docx") as File;
+    expect((await readResumeFile(file)).personal).toEqual({ name: "Pat Lee", contact: ["555-010-9999", "linkedin.com/in/pat-lee"], otherContact: [] });
   });
 
   it("rejects a DOCX with no text", async () => {
