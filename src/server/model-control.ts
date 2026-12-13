@@ -1,16 +1,14 @@
 import type { Request, Response } from "express";
-import type { UpdateResult } from "./model-lineup.ts";
+import type { UpdateModelsEvent, UpdateModelsResult } from "../shared/models.ts";
 import { getModelLineup, getModelLineupUpdatedAt, updateModelLineup } from "./model-lineup.ts";
+import { startEventStream, writeEvent } from "./event-stream.ts";
 
 export const updateModelsController = async (_req: Request, res: Response) => {
-  try {
-    const result = await updateModelLineup();
-    if (!result.success) return res.status(pickUpdateModelsStatus(result)).json(result);
-    res.json(result);
-  } catch (err) {
-    console.error(`[update-models] failed: ${describeError(err)}`);
-    res.status(500).json({ success: false, message: describeError(err) });
-  }
+  startEventStream(res);
+  const sendEvent = (event: UpdateModelsEvent): void => writeEvent(res, "/update-models", event);
+  const result = await runModelUpdate(message => sendEvent({ type: "progress", message }));
+  sendEvent({ type: "done", result });
+  res.end();
 };
 
 export const modelLineupController = async (_req: Request, res: Response) => {
@@ -21,11 +19,13 @@ export const modelLineupController = async (_req: Request, res: Response) => {
   }
 };
 
+async function runModelUpdate(report: (message: string) => void): Promise<UpdateModelsResult> {
+  try {
+    return await updateModelLineup(report);
+  } catch (err) {
+    console.error(`[update-models] failed: ${describeError(err)}`);
+    return { success: false, message: describeError(err) };
+  }
+}
+
 function describeError(error: unknown): string { return error instanceof Error ? error.message : String(error); }
-
-const pickUpdateModelsStatus = (result: UpdateResult) => {
-  if (result.code === 409) return 409;
-  if ((result.data?.errors?.length ?? 0) >= 2) return 502;
-  return 500;
-};
-

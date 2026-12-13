@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { saveStoredResume } from "../../src/client/resume-input.ts";
 import { submitResume } from "../../src/client/submit.ts";
-import { displayLoading, displayResult, removeLoading } from "../../src/client/loading.ts";
+import { displayLoading, displayLoadingAudit, displayLoadingStep, displayResult, removeLoading } from "../../src/client/loading.ts";
 import { buildResumeDocx } from "../../src/client/resume-docx.ts";
 import { applyDocxMetadata } from "../../src/client/docx-metadata.ts";
 import { downloadBlob } from "../../src/client/download.ts";
@@ -39,7 +39,7 @@ afterEach(() => {
 describe("browser submission", () => {
   it("posts resume text as JSON and downloads the generated Word file", async () => {
     saveStoredResume({ fileName: "source.docx", text: "Stored resume text", docxAuthor: null, personal });
-    fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume }));
+    fetchMock.mockResolvedValueOnce(streamReply([{ type: "done", resume }]));
     fetchMock.mockResolvedValueOnce(Response.json({ coreXml: null, appXml: null }));
     await submitResume();
     const [route, options] = fetchMock.mock.calls[0]!;
@@ -55,7 +55,7 @@ describe("browser submission", () => {
   it("still downloads when the metadata template cannot be loaded", async () => {
     saveStoredResume({ fileName: "source.docx", text: "Stored resume text", docxAuthor: null, personal });
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume }));
+    fetchMock.mockResolvedValueOnce(streamReply([{ type: "done", resume }]));
     fetchMock.mockResolvedValueOnce(Response.json({ success: false, error: "Not authenticated" }, { status: 401 }));
     await submitResume();
     expect(applyDocxMetadata).toHaveBeenCalledWith(expect.any(Blob), { template: { coreXml: null, appXml: null }, editingTime: { include: true, minutes: null }, authorName: "Alex Test" });
@@ -65,7 +65,7 @@ describe("browser submission", () => {
 
   it("ignores a second submit while a run is in progress", async () => {
     saveStoredResume({ fileName: "source.docx", text: "Stored resume text", docxAuthor: null, personal });
-    fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume }));
+    fetchMock.mockResolvedValueOnce(streamReply([{ type: "done", resume }]));
     fetchMock.mockResolvedValueOnce(Response.json({ coreXml: null, appXml: null }));
     const first = submitResume();
     await submitResume();
@@ -92,11 +92,22 @@ describe("browser submission", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("clears the last run's steps and findings before showing an editing validation error", async () => {
+    displayLoading("Previous run");
+    displayLoadingStep("Writing a tailored draft…");
+    displayLoadingAudit("Old findings");
+    removeLoading();
+    setValue("editing-minutes-input", "-1");
+    await submitResume();
+    expect(document.getElementById("run-result-message")?.textContent).toBe('Document editing time must be "auto" or a non-negative whole number of minutes.');
+    expect(document.getElementById("loading-steps")?.children.length).toBe(0);
+  });
+
   it("leaves editing time out and ignores the minutes box when the editing time checkbox is off", async () => {
     saveStoredResume({ fileName: "source.docx", text: "Stored resume text", docxAuthor: null, personal });
     (document.getElementById("editing-time-checkbox") as HTMLInputElement).checked = false;
     setValue("editing-minutes-input", "not a number");
-    fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume }));
+    fetchMock.mockResolvedValueOnce(streamReply([{ type: "done", resume }]));
     fetchMock.mockResolvedValueOnce(Response.json({ coreXml: null, appXml: null }));
     await submitResume();
     expect(applyDocxMetadata).toHaveBeenCalledWith(expect.any(Blob), { template: { coreXml: null, appXml: null }, editingTime: { include: false, minutes: null }, authorName: "Alex Test" });
@@ -110,7 +121,7 @@ describe("browser submission", () => {
   ])("sets the finished document's author to %s", async (_case, docxAuthor, inject, expected) => {
     saveStoredResume({ fileName: "source.docx", text: "Stored resume text", docxAuthor, personal });
     (document.getElementById("author-name-checkbox") as HTMLInputElement).checked = inject;
-    fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume }));
+    fetchMock.mockResolvedValueOnce(streamReply([{ type: "done", resume }]));
     fetchMock.mockResolvedValueOnce(Response.json({ coreXml: null, appXml: null }));
     await submitResume();
     expect(vi.mocked(applyDocxMetadata).mock.calls[0]![1].authorName).toBe(expected);
@@ -119,12 +130,28 @@ describe("browser submission", () => {
   it("sends the resume with the name and contact details replaced, then puts them back in the document", async () => {
     saveStoredResume({ fileName: "source.docx", text: "Alex Test\nalex@example.test | 555-123-4567\nFounded Test Labs", docxAuthor: null, personal });
     const aiResume = { ...resume, summary: "Founder of [LAST_NAME] Labs; reach [CONTACT_1]" };
-    fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume: aiResume }));
+    fetchMock.mockResolvedValueOnce(streamReply([{ type: "done", resume: aiResume }]));
     fetchMock.mockResolvedValueOnce(Response.json({ coreXml: null, appXml: null }));
     await submitResume();
     const sentText = JSON.parse(fetchMock.mock.calls[0]![1].body).resumeText;
     expect(sentText).toBe("[NAME]\n[CONTACT_1] | [CONTACT_2]\nFounded [LAST_NAME] Labs");
     expect(vi.mocked(buildResumeDocx).mock.calls[0]![0].summary).toBe("Founder of Test Labs; reach alex@example.test");
+  });
+
+  it("shows each progress step and the checking pass's findings with the real name put back", async () => {
+    saveStoredResume({ fileName: "source.docx", text: "Alex Test\nalex@example.test", docxAuthor: null, personal });
+    fetchMock.mockResolvedValueOnce(streamReply([
+      { type: "progress", message: "Writing a tailored draft with gpt-6.1-terra…" },
+      { type: "audit", audit: "Kept [NAME]'s title; added Kubernetes" },
+      { type: "done", resume },
+    ], 7));
+    fetchMock.mockResolvedValueOnce(Response.json({ coreXml: null, appXml: null }));
+    await submitResume();
+    expect(document.querySelector(".loading-text")?.textContent).toBe("Processing your garbage, should take 30-60 seconds, inshaAllah");
+    expect(document.querySelector(".loading-step")?.textContent).toBe("Writing a tailored draft with gpt-6.1-terra…");
+    expect(document.querySelector(".loading-audit-body")?.textContent).toBe("Kept Alex Test's title; added Kubernetes");
+    vi.advanceTimersByTime(15000);
+    expect(document.getElementById("loading-overlay")?.classList.contains("active")).toBe(true);
   });
 
   it("alerts when there is no stored resume", async () => {
@@ -137,7 +164,8 @@ describe("browser submission", () => {
     ["network", "Run failed: could not reach the server"],
     ["server", "Run failed: server error (503)"],
     ["error", "Provider unavailable"],
-    ["invalid", "Resume build failed"],
+    ["invalid", "Resume build failed: the server stopped before finishing"],
+    ["stream error", "Failed to generate resume: provider down"],
     ["build", "Resume build failed: broken document"],
   ])("shows the expected %s failure", async (failure, message) => {
     saveStoredResume({ fileName: "source.pdf", text: "resume", docxAuthor: null, personal });
@@ -149,9 +177,9 @@ describe("browser submission", () => {
 });
 
 describe("loading overlay", () => {
-  it("shows RB's loading message and safely renders result text", () => {
-    displayLoading();
-    expect(document.querySelector(".loading-text")?.textContent).toBe("Processing your garbage, should take 30-60 seconds, inshaAllah");
+  it("shows the given headline and safely renders result text", () => {
+    displayLoading("Checking things");
+    expect(document.querySelector(".loading-text")?.textContent).toBe("Checking things");
     displayResult("<img src=x onerror=alert(1)>", false);
     expect(document.querySelector("#run-result-message img")).toBeNull();
     vi.advanceTimersByTime(15000);
@@ -166,18 +194,33 @@ describe("loading overlay", () => {
     expect(document.getElementById("loading-overlay")?.classList.contains("active")).toBe(true);
     vi.advanceTimersByTime(1);
     expect(document.getElementById("loading-overlay")?.classList.contains("active")).toBe(false);
-    displayLoading();
+    displayLoading("Checking things");
     expect(document.getElementById("loading-overlay")?.classList.contains("result-mode")).toBe(false);
   });
 });
+
+// Splits the body into small chunks so events arrive across several reads, as they do from a real server.
+function streamReply(events: unknown[], chunkSize = 1000): Response {
+  let body = "";
+  for (const event of events) body += JSON.stringify(event) + "\n";
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (let i = 0; i < body.length; i += chunkSize) controller.enqueue(encoder.encode(body.slice(i, i + chunkSize)));
+      controller.close();
+    },
+  });
+  return new Response(stream, { headers: { "Content-Type": "application/x-ndjson" } });
+}
 
 function configureFailure(failure: string): void {
   if (failure === "network") fetchMock.mockRejectedValueOnce(new Error("offline"));
   if (failure === "server") fetchMock.mockResolvedValueOnce(new Response("not JSON", { status: 503 }));
   if (failure === "error") fetchMock.mockResolvedValueOnce(Response.json({ error: "Provider unavailable" }, { status: 500 }));
-  if (failure === "invalid") fetchMock.mockResolvedValueOnce(Response.json({ success: false }));
+  if (failure === "invalid") fetchMock.mockResolvedValueOnce(streamReply([{ type: "progress", message: "Writing" }]));
+  if (failure === "stream error") fetchMock.mockResolvedValueOnce(streamReply([{ type: "error", error: "Failed to generate resume: provider down" }]));
   if (failure !== "build") return;
-  fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume }));
+  fetchMock.mockResolvedValueOnce(streamReply([{ type: "done", resume }]));
   vi.mocked(buildResumeDocx).mockRejectedValueOnce(new Error("broken document"));
 }
 

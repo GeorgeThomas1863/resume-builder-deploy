@@ -10,46 +10,45 @@ import { getModelLineup, getModelLineupUpdatedAt, updateModelLineup } from "../.
 const makeRes = () => ({ status: vi.fn().mockReturnThis(), json: vi.fn() }) as unknown as Response;
 
 describe("updateModelsController", () => {
-  beforeEach(() => vi.clearAllMocks());
-
-  it("returns 200 json on success", async () => {
-    const result = { success: true, message: "All models already newest", data: { errors: [] } };
-    vi.mocked(updateModelLineup).mockResolvedValueOnce(result);
-    const res = makeRes();
-    await updateModelsController({} as Request, res);
-    expect(res.json).toHaveBeenCalledWith(result);
-    expect(res.status).not.toHaveBeenCalled();
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, "log").mockImplementation(() => {});
   });
 
-  it("maps code 409 to HTTP 409", async () => {
+  it("streams progress, then the result, whatever the result says", async () => {
     const result = { success: false, code: 409, message: "busy" };
-    vi.mocked(updateModelLineup).mockResolvedValueOnce(result);
-    const res = makeRes();
+    vi.mocked(updateModelLineup).mockImplementationOnce(async report => {
+      report("Checking OpenAI's model list…");
+      return result;
+    });
+    const res = makeStreamRes();
     await updateModelsController({} as Request, res);
-    expect(res.status).toHaveBeenCalledWith(409);
-    expect(res.json).toHaveBeenCalledWith(result);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(readWritten(res)).toEqual([
+      { type: "progress", message: "Checking OpenAI's model list…" },
+      { type: "done", result },
+    ]);
+    expect(res.end).toHaveBeenCalled();
   });
 
-  it("maps a plain failure to 500 and both providers failing to 502", async () => {
-    vi.mocked(updateModelLineup).mockResolvedValueOnce({ success: false, message: "nope" });
-    const res = makeRes();
-    await updateModelsController({} as Request, res);
-    expect(res.status).toHaveBeenCalledWith(500);
-
-    vi.mocked(updateModelLineup).mockResolvedValueOnce({ success: false, message: "both", data: { errors: [{ provider: "openai", message: "a" }, { provider: "anthropic", message: "b" }] } });
-    const res2 = makeRes();
-    await updateModelsController({} as Request, res2);
-    expect(res2.status).toHaveBeenCalledWith(502);
-  });
-
-  it("returns 500 when the operation throws", async () => {
+  it("sends a failed result when the update throws", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     vi.mocked(updateModelLineup).mockRejectedValueOnce(new Error("boom"));
-    const res = makeRes();
+    const res = makeStreamRes();
     await updateModelsController({} as Request, res);
-    expect(res.status).toHaveBeenCalledWith(500);
-    expect(res.json).toHaveBeenCalledWith({ success: false, message: "boom" });
+    expect(readWritten(res)).toEqual([{ type: "done", result: { success: false, message: "boom" } }]);
   });
 });
+
+function makeStreamRes(): Response {
+  return { status: vi.fn().mockReturnThis(), setHeader: vi.fn(), flushHeaders: vi.fn(), write: vi.fn(), end: vi.fn() } as unknown as Response;
+}
+
+function readWritten(res: Response): unknown[] {
+  const events: unknown[] = [];
+  for (const [chunk] of vi.mocked(res.write).mock.calls) events.push(JSON.parse(String(chunk)));
+  return events;
+}
 
 describe("modelLineupController", () => {
   it("returns the stored lineup", async () => {

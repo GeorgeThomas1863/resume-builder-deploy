@@ -23,13 +23,13 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 it("uses OpenAI Responses text.format, strict mode and the output cap, without temperature or service tier", async () => {
   const schema = buildSchema("chatgpt");
-  await expect(runSendToAI({ ...base, aiType: "chatgpt", schema })).resolves.toBe("output");
+  await expect(runSendToAI({ ...base, aiType: "chatgpt", schema })).resolves.toEqual({ text: "output", usage: undefined });
   expect(mocks.openai).toHaveBeenCalledWith({ apiKey: "openai-key", baseURL: "https://openai.test" });
   expect(mocks.responses).toHaveBeenCalledWith({ model: "model", input: base.messageInput, max_output_tokens: 100000, text: { format: { type: "json_schema", ...schema, strict: true } } });
 });
 it("uses local chat completions, the local schema envelope and the output cap, without temperature", async () => {
   const schema = buildSchema("local");
-  await expect(runSendToAI({ ...base, aiType: "local", schema })).resolves.toBe("output");
+  await expect(runSendToAI({ ...base, aiType: "local", schema })).resolves.toEqual({ text: "output", usage: undefined });
   expect(mocks.openai).toHaveBeenCalledWith({ apiKey: "local-key", baseURL: "https://local.test" });
   expect(mocks.chat).toHaveBeenCalledWith({ model: "model", messages: base.messageInput, response_format: schema, max_tokens: 100000 });
 });
@@ -66,3 +66,13 @@ for (const provider of ["chatgpt", "claude", "local"] as const) {
     await expect(runSendToAI({ ...base, aiType: provider, schema: buildSchema(provider) })).rejects.toThrow(`${provider} request failed for model: Empty output`);
   });
 }
+
+it("counts cached and cache-write tokens apart from full-price input for each provider", async () => {
+  for (const mock of [mocks.responses, mocks.messages, mocks.chat]) mock.mockReset();
+  mocks.responses.mockResolvedValueOnce({ output_text: "output", usage: { input_tokens: 100, input_tokens_details: { cached_tokens: 40 }, output_tokens: 7 } });
+  mocks.messages.mockResolvedValueOnce({ content: [{ type: "text", text: "output" }], usage: { input_tokens: 60, cache_read_input_tokens: 30, cache_creation_input_tokens: 10, output_tokens: 7 } });
+  mocks.chat.mockResolvedValueOnce({ choices: [{ message: { content: "output" } }], usage: { prompt_tokens: 50, completion_tokens: 7 } });
+  expect((await runSendToAI({ ...base, aiType: "chatgpt", schema: buildSchema("chatgpt") })).usage).toEqual({ inputTokens: 60, cachedInputTokens: 40, cacheWriteTokens: 0, outputTokens: 7 });
+  expect((await runSendToAI({ ...base, aiType: "claude", schema: buildSchema("claude") })).usage).toEqual({ inputTokens: 60, cachedInputTokens: 30, cacheWriteTokens: 10, outputTokens: 7 });
+  expect((await runSendToAI({ ...base, aiType: "local", schema: buildSchema("local") })).usage).toEqual({ inputTokens: 50, cachedInputTokens: 0, cacheWriteTokens: 0, outputTokens: 7 });
+});

@@ -6,6 +6,7 @@ import { buildSessionOptions } from "./auth.ts";
 import { CLIENT_DIRECTORY, notFoundHandler, errorHandler } from "./pages.ts";
 import { loadModelLineup } from "./model-lineup.ts";
 import { loadDocxTemplate } from "./docx-template.ts";
+import { configureSentDataLog } from "./debug-log.ts";
 import { createRouter } from "./router.ts";
 
 export function createApp(config: Config): express.Express {
@@ -20,6 +21,7 @@ export function createApp(config: Config): express.Express {
 }
 
 function initializeResources(config: Config): Promise<unknown> {
+  configureSentDataLog(config.logSentData);
   loadModelLineup(config);
   return loadDocxTemplate(config.injectDocDefaultPath);
 }

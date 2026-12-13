@@ -90,10 +90,18 @@ it("preserves site auth when granting admin and wires model updates", async () =
   const login = await post("/admin-auth-submit", { pw: "admin" }, cookie);
   const adminCookie = login.headers.get("set-cookie")!.split(";")[0]!;
   cookie = adminCookie;
-  vi.mocked(updateModelLineup).mockResolvedValueOnce({ success: true, message: "All models already newest" });
+  vi.mocked(updateModelLineup).mockImplementationOnce(async report => {
+    report("Checking OpenAI's model list…");
+    return { success: true, message: "All models already newest" };
+  });
   const response = await post("/update-models", {}, adminCookie);
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ success: true, message: "All models already newest" });
+  expect(response.headers.get("content-type")).toContain("application/x-ndjson");
+  const events = (await response.text()).trim().split("\n").map(line => JSON.parse(line));
+  expect(events).toEqual([
+    { type: "progress", message: "Checking OpenAI's model list…" },
+    { type: "done", result: { success: true, message: "All models already newest" } },
+  ]);
 });
 it("returns model lineup and empty metadata template for site auth", async () => {
   const headers = { Cookie: cookie };

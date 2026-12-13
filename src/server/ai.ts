@@ -12,18 +12,23 @@ export interface AiRequest {
   messageInput: Message[];
   schema: SchemaFormat;
 }
+// inputTokens counts only input billed at the full rate; cached reads and cache writes are counted apart.
+export interface TokenUsage { inputTokens: number; cachedInputTokens: number; cacheWriteTokens: number; outputTokens: number }
+export interface AiResult { text: string; usage?: TokenUsage }
+type ProviderResult = { text: string | null | undefined; usage?: TokenUsage };
 let config: Readonly<Config> | undefined;
 
-export async function runSendToAI(request: AiRequest): Promise<string> {
+export async function runSendToAI(request: AiRequest): Promise<AiResult> {
   try {
-    return requireOutput(await sendProviderRequest(request));
+    const { text, usage } = await sendProviderRequest(request);
+    return { text: requireOutput(text), usage };
   } catch (cause) {
     const reason = cause instanceof Error ? cause.message : String(cause);
     throw new Error(`${request.aiType} request failed for ${request.modelType}: ${reason}`, { cause });
   }
 }
 
-async function sendProviderRequest(request: AiRequest): Promise<string | null | undefined> {
+async function sendProviderRequest(request: AiRequest): Promise<ProviderResult> {
   if (request.aiType === "chatgpt") return runChatGPT(request);
   if (request.aiType === "claude") return runClaude(request);
   return runLocalAI(request);
@@ -34,7 +39,7 @@ function requireOutput(text: string | null | undefined): string {
   return text;
 }
 
-async function runChatGPT(request: AiRequest): Promise<string> {
+async function runChatGPT(request: AiRequest): Promise<ProviderResult> {
   const { modelType, messageInput } = request;
   const { name, schema } = unwrapSchema(request.schema);
   const client = buildOpenAIClient();
@@ -42,26 +47,51 @@ async function runChatGPT(request: AiRequest): Promise<string> {
     model: modelType, input: messageInput, max_output_tokens: MAX_OUTPUT_TOKENS,
     text: { format: { type: "json_schema", name, schema, strict: true } },
   });
-  return data.output_text;
+  return { text: data.output_text, usage: readOpenAIUsage(data.usage) };
 }
 
-async function runClaude(request: AiRequest): Promise<string | undefined> {
+// OpenAI's input_tokens includes the cached tokens.
+function readOpenAIUsage(usage: OpenAI.Responses.ResponseUsage | undefined): TokenUsage | undefined {
+  if (!usage) return undefined;
+  const cached = usage.input_tokens_details?.cached_tokens ?? 0;
+  return { inputTokens: usage.input_tokens - cached, cachedInputTokens: cached, cacheWriteTokens: 0, outputTokens: usage.output_tokens };
+}
+
+async function runClaude(request: AiRequest): Promise<ProviderResult> {
   const client = buildAnthropicClient();
   const response = await client.messages.create(buildClaudeRequest(request));
-  for (const block of response.content) {
+  return { text: readClaudeText(response.content), usage: readClaudeUsage(response.usage) };
+}
+
+function readClaudeText(content: Anthropic.ContentBlock[]): string | undefined {
+  for (const block of content) {
     if (block.type === "text") return block.text;
   }
   return undefined;
 }
 
-async function runLocalAI(request: AiRequest): Promise<string | null | undefined> {
+function readClaudeUsage(usage: Anthropic.Usage | undefined): TokenUsage | undefined {
+  if (!usage) return undefined;
+  return {
+    inputTokens: usage.input_tokens, cachedInputTokens: usage.cache_read_input_tokens ?? 0,
+    cacheWriteTokens: usage.cache_creation_input_tokens ?? 0, outputTokens: usage.output_tokens,
+  };
+}
+
+async function runLocalAI(request: AiRequest): Promise<ProviderResult> {
   const { modelType, messageInput, schema } = request;
   if (!("json_schema" in schema)) throw new Error("Local request requires a json_schema envelope");
   const client = buildLocalClient();
   const data = await client.chat.completions.create({
     model: modelType, messages: messageInput, response_format: schema, max_tokens: MAX_OUTPUT_TOKENS,
   });
-  return data.choices[0]?.message.content;
+  return { text: data.choices[0]?.message.content, usage: readLocalUsage(data.usage) };
+}
+
+function readLocalUsage(usage: OpenAI.CompletionUsage | undefined): TokenUsage | undefined {
+  if (!usage) return undefined;
+  const cached = usage.prompt_tokens_details?.cached_tokens ?? 0;
+  return { inputTokens: usage.prompt_tokens - cached, cachedInputTokens: cached, cacheWriteTokens: 0, outputTokens: usage.completion_tokens };
 }
 
 function unwrapSchema(schema: SchemaFormat): NamedSchema {

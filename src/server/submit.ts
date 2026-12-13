@@ -1,9 +1,10 @@
 import type { Request, Response } from "express";
 import { PROVIDERS, isOfferedModel } from "../shared/models.ts";
-import type { SubmitRequest } from "../shared/resume-types.ts";
+import type { SubmitEvent, SubmitRequest } from "../shared/resume-types.ts";
 import { getModelLineup } from "./model-lineup.ts";
 import { generateResume } from "./pipeline.ts";
 import { describeSafeFailure } from "./safe-error.ts";
+import { startEventStream, writeEvent } from "./event-stream.ts";
 
 export async function submitResumeController(req: Request, res: Response): Promise<void> {
   let request: SubmitRequest;
@@ -48,14 +49,17 @@ function requireModel(provider: unknown, value: unknown, field: string): void {
 }
 
 async function generateAndRespond(request: SubmitRequest, res: Response): Promise<void> {
+  startEventStream(res);
+  const sendEvent = (event: SubmitEvent): void => writeEvent(res, "/submit", event);
   try {
-    const resume = await generateResume(request);
-    res.json({ success: true, resume });
+    const resume = await generateResume(request, sendEvent);
+    sendEvent({ type: "done", resume });
   } catch (error) {
     const reason = redactInput(describeError(error), request);
     console.error(`[submit] Failed to generate resume: ${describeSafeFailure(error, request)}`);
-    res.status(500).json({ success: false, error: `Failed to generate resume: ${reason}` });
+    sendEvent({ type: "error", error: `Failed to generate resume: ${reason}` });
   }
+  res.end();
 }
 
 function describeError(error: unknown): string {

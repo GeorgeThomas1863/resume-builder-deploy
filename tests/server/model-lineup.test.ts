@@ -53,6 +53,7 @@ const asyncList = (items: object[]) => (async function* () { for (const item of 
 const claude = (id: string, createdAt = "2026-01-01T00:00:00Z", extra = {}) => ({ id, created_at: createdAt, ...extra });
 
 let lineupPath: string;
+const ignore = () => {};
 const config = { modelLineupPath: "", openaiApiKey: "test", openaiApiBaseUrl: undefined, anthropicApiKey: "test" };
 
 beforeEach(() => {
@@ -187,7 +188,7 @@ describe("updateModelLineup", () => {
     mocks.anthropicList.mockReturnValue(asyncList([claude("claude-opus-9-1", "2026-06-01T00:00:00Z")]));
     mocks.openaiList.mockReturnValue(asyncList([{ id: "gpt-10-astra" }]));
 
-    const result = await updateModelLineup();
+    const result = await updateModelLineup(ignore);
 
     expect(result.success).toBe(true);
     expect(result.data!.changes).toEqual([
@@ -201,8 +202,20 @@ describe("updateModelLineup", () => {
     expect(existsSync(`${lineupPath}.tmp`)).toBe(false);
   });
 
+  it("reports each step of the update as it happens", async () => {
+    mocks.anthropicList.mockReturnValue(asyncList([claude("claude-opus-9-1", "2026-06-01T00:00:00Z")]));
+    mocks.openaiList.mockReturnValue(asyncList([{ id: "gpt-10-astra" }]));
+    const messages: string[] = [];
+    await updateModelLineup(message => messages.push(message));
+    expect(messages[0]).toBe("Checking OpenAI's model list…");
+    expect(messages).toContain("OpenAI astra: testing gpt-10-astra…");
+    expect(messages).toContain("Checking Anthropic's model list…");
+    expect(messages).toContain("Anthropic opus: claude-opus-9-1 works with this app, switching to it");
+    expect(messages.at(-1)).toBe("Saving the new model lineup…");
+  });
+
   it("reports everything already newest when nothing changed", async () => {
-    const result = await updateModelLineup();
+    const result = await updateModelLineup(ignore);
     expect(result.success).toBe(true);
     expect(result.message).toBe("All models already newest");
     expect(result.data!.changes).toEqual([]);
@@ -214,7 +227,7 @@ describe("updateModelLineup", () => {
     });
     mocks.anthropicList.mockReturnValue(asyncList([claude("claude-opus-9-1", "2026-06-01T00:00:00Z")]));
 
-    const result = await updateModelLineup();
+    const result = await updateModelLineup(ignore);
 
     expect(result.success).toBe(true);
     expect(result.data!.errors).toEqual([{ provider: "openai", message: "401 bad key" }]);
@@ -230,7 +243,7 @@ describe("updateModelLineup", () => {
       throw new Error("b");
     });
 
-    const result = await updateModelLineup();
+    const result = await updateModelLineup(ignore);
 
     expect(result.success).toBe(false);
     expect(result.data!.errors).toHaveLength(2);
@@ -244,15 +257,15 @@ describe("updateModelLineup", () => {
         await new Promise<void>((resolve) => (release = resolve));
       })(),
     );
-    const first = updateModelLineup();
+    const first = updateModelLineup(ignore);
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    const second = await updateModelLineup();
+    const second = await updateModelLineup(ignore);
     expect(second).toMatchObject({ success: false, code: 409 });
 
     release();
     expect((await first).success).toBe(true);
-    expect((await updateModelLineup()).code).toBeUndefined();
+    expect((await updateModelLineup(ignore)).code).toBeUndefined();
   });
 });
 
@@ -263,9 +276,9 @@ afterEach(() => {
 it("throws with context on persistence failure and releases the update lock", async () => {
   const { renameSync } = await import("node:fs");
   vi.mocked(renameSync).mockImplementationOnce(() => { throw new Error("Permission denied"); });
-  await expect(updateModelLineup()).rejects.toThrow("Model lineup update failed: Permission denied");
+  await expect(updateModelLineup(ignore)).rejects.toThrow("Model lineup update failed: Permission denied");
   expect(getModelLineup()).toEqual(DEFAULT_MODEL_LINEUP);
-  expect((await updateModelLineup()).success).toBe(true);
+  expect((await updateModelLineup(ignore)).success).toBe(true);
 });
 describe("provider compatibility", () => {
   it("requires an explicit Anthropic structured-output capability", async () => {

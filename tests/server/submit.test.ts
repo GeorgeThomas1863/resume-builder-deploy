@@ -3,7 +3,10 @@ import type { Server } from "node:http";
 import { loadConfig } from "../../src/server/config.ts";
 import { createApp } from "../../src/server/create-app.ts";
 import { generateResume } from "../../src/server/pipeline.ts";
+import { logSentData } from "../../src/server/debug-log.ts";
 
+// The temporary debug log prints everything sent to the browser; these tests check the logging that stays.
+vi.mock("../../src/server/debug-log.ts", () => ({ logSentData: vi.fn(), configureSentDataLog: vi.fn() }));
 vi.mock("../../src/server/pipeline.ts", async importOriginal => ({ ...await importOriginal<typeof import("../../src/server/pipeline.ts")>(), generateResume: vi.fn() }));
 const valid = { jobInput: "Job", resumeText: "PRIVATE RESUME CONTENT", aiType: "chatgpt", modelType: "gpt-5.4-nano", verbose: false };
 let server: Server;
@@ -39,23 +42,35 @@ it.each(cases)("rejects %j with %s", async (patch, error) => {
   expect(await response.json()).toEqual({ success: false, error });
   expect(generateResume).not.toHaveBeenCalled();
 });
-it("returns the resume and defaults screener fields", async () => {
+it("streams progress then the resume, and defaults screener fields", async () => {
   const logs = [vi.spyOn(console, "log"), vi.spyOn(console, "warn"), vi.spyOn(console, "error")];
-  vi.mocked(generateResume).mockResolvedValueOnce({ summary: "Test" } as never);
+  vi.mocked(generateResume).mockImplementationOnce(async (_request, report) => {
+    report({ type: "progress", message: "Writing a tailored draft" });
+    report({ type: "audit", audit: "Fixed the summary" });
+    return { summary: "Test" } as never;
+  });
   const response = await submit({});
-  expect(await response.json()).toEqual({ success: true, resume: { summary: "Test" } });
-  expect(generateResume).toHaveBeenCalledWith({ ...valid, screenerAiType: valid.aiType, screenerModelType: valid.modelType });
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toContain("application/x-ndjson");
+  expect(response.headers.get("x-accel-buffering")).toBe("no");
+  const events = [
+    { type: "progress", message: "Writing a tailored draft" },
+    { type: "audit", audit: "Fixed the summary" },
+    { type: "done", resume: { summary: "Test" } },
+  ];
+  expect(await readEvents(response)).toEqual(events);
+  expect(generateResume).toHaveBeenCalledWith({ ...valid, screenerAiType: valid.aiType, screenerModelType: valid.modelType }, expect.any(Function));
+  for (const event of events) expect(logSentData).toHaveBeenCalledWith("/submit", event);
   for (const log of logs) {
     expect(JSON.stringify(log.mock.calls)).not.toContain(valid.resumeText);
     log.mockRestore();
   }
 });
-it("returns failure detail without logging private input echoed by an error", async () => {
+it("streams failure detail without logging private input echoed by an error", async () => {
   const spy = vi.spyOn(console, "error").mockImplementation(() => {});
   vi.mocked(generateResume).mockRejectedValueOnce(new Error(`provider failed: ${valid.resumeText}`));
   const response = await submit({});
-  expect(response.status).toBe(500);
-  expect(await response.json()).toEqual({ success: false, error: "Failed to generate resume: provider failed: [resumeText]" });
+  expect(await readEvents(response)).toEqual([{ type: "error", error: "Failed to generate resume: provider failed: [resumeText]" }]);
   expect(JSON.stringify(spy.mock.calls)).not.toContain(valid.resumeText);
   spy.mockRestore();
 });
@@ -72,7 +87,7 @@ it.each(["escaped", "partial", "custom-name"])("logs safe diagnostics for %s pro
   try {
     vi.mocked(generateResume).mockRejectedValueOnce(error);
     const response = await submit({ resumeText });
-    expect(response.status).toBe(500);
+    await readEvents(response);
     expect(logs[0]!.mock.calls).toEqual([]);
     expect(logs[1]!.mock.calls).toEqual([]);
     expect(logs[2]!.mock.calls).toEqual([[`[submit] Failed to generate resume: ${error.name}`]]);
@@ -80,6 +95,13 @@ it.each(["escaped", "partial", "custom-name"])("logs safe diagnostics for %s pro
     for (const log of logs) log.mockRestore();
   }
 });
+async function readEvents(response: Response): Promise<unknown[]> {
+  const events: unknown[] = [];
+  for (const line of (await response.text()).split("\n")) {
+    if (line) events.push(JSON.parse(line));
+  }
+  return events;
+}
 async function submit(patch: Record<string, unknown>) {
   return fetch(base + "/submit", { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify({ ...valid, ...patch }) });
 }
@@ -92,7 +114,7 @@ it.each([false, true])("logs safe builder diagnostics, status on cause=%s", asyn
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
     vi.mocked(generateResume).mockRejectedValueOnce(error);
-    expect((await submit({})).status).toBe(500);
+    await readEvents(await submit({}));
     expect(log).toHaveBeenCalledWith("[submit] Failed to generate resume: TypeError status=503; chatgpt request failed for gpt-5.4-nano");
   } finally {
     log.mockRestore();

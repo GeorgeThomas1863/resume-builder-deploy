@@ -92,18 +92,22 @@ describe("model update flow", () => {
     button.dataset.label = "update-models";
     button.textContent = "Update Models";
     document.body.append(button);
-    fetchMock.mockResolvedValueOnce(reply({ isAdmin: true })).mockResolvedValueOnce(reply({
+    fetchMock.mockResolvedValueOnce(reply({ isAdmin: true })).mockResolvedValueOnce(streamUpdate({
       success: true, message: "terra updated <img src=x>",
-      data: { lineup: LINEUP, skipped: [{ id: "claude-opus-7", reason: "structured outputs not supported" }], errors: [{ provider: "openai", message: "timeout" }] },
-    }));
+      data: { lineup: LINEUP, changes: [{ provider: "openai", line: "terra", from: "gpt-6.1-terra", to: "gpt-7-terra" }], skipped: [{ id: "claude-opus-7", reason: "structured outputs not supported" }], errors: [{ provider: "openai", message: "timeout" }] },
+    }, ["Checking OpenAI's model list…"]));
     const run = requestModelUpdate();
     await clickDialog("Update Models");
     await waitForTitle("Models updated");
+    expect(document.querySelector(".loading-step")?.textContent).toBe("Checking OpenAI's model list…");
+    expect(document.getElementById("loading-overlay")?.classList.contains("active")).toBe(false);
     expect(fetchMock).toHaveBeenCalledWith("/update-models", expect.objectContaining({ method: "POST", body: JSON.stringify({ route: "/update-models" }) }));
     expect(dialog().textContent).toContain("terra updated <img src=x>");
     expect(dialog().querySelector("img")).toBeNull();
     expect(dialog().textContent).toContain("Not switched: claude-opus-7 (structured outputs not supported)");
     expect(dialog().textContent).toContain("Provider error - openai: timeout");
+    expect(dialog().textContent).toContain("OpenAI terra: gpt-7-terra (switched from gpt-6.1-terra)");
+    expect(dialog().textContent).toContain("Anthropic opus: claude-opus-6-1 (no change)");
     expect(getSelect("model-select").value).toBe("gpt-7-terra");
     expect(button.disabled).toBe(false);
     expect(button.textContent).toBe("Update Models");
@@ -111,9 +115,9 @@ describe("model update flow", () => {
     await run;
   });
 
-  it.each([409, 500, 502])("shows server errors for status %s without changing models", async (status) => {
+  it("shows a failed update without changing models", async () => {
     buildSelects();
-    fetchMock.mockResolvedValueOnce(reply({ isAdmin: true })).mockResolvedValueOnce(reply({ success: false, message: "Provider unavailable", data: { errors: [{ provider: "anthropic", message: "403" }] } }, status));
+    fetchMock.mockResolvedValueOnce(reply({ isAdmin: true })).mockResolvedValueOnce(streamUpdate({ success: false, message: "Provider unavailable", data: { errors: [{ provider: "anthropic", message: "403" }] } }));
     const run = requestModelUpdate();
     await clickDialog("Update Models");
     await waitForTitle("Update Models failed");
@@ -146,7 +150,7 @@ describe("admin authorization", () => {
   });
 
   it("resumes confirmation after the right password", async () => {
-    fetchMock.mockResolvedValueOnce(reply({ isAdmin: false })).mockResolvedValueOnce(reply({ success: true })).mockResolvedValueOnce(reply({ success: true, message: "ok", data: { lineup: LINEUP } }));
+    fetchMock.mockResolvedValueOnce(reply({ isAdmin: false })).mockResolvedValueOnce(reply({ success: true })).mockResolvedValueOnce(streamUpdate({ success: true, message: "ok", data: { lineup: LINEUP } }));
     await requestModelUpdate();
     getAdminInput().value = "right";
     const resumed = submitAdminAuthorization();
@@ -207,6 +211,13 @@ describe("admin authorization", () => {
     expect(key.defaultPrevented).toBe(true);
   });
 });
+
+function streamUpdate(result: unknown, progress: string[] = []): Response {
+  let body = "";
+  for (const message of progress) body += JSON.stringify({ type: "progress", message }) + "\n";
+  body += JSON.stringify({ type: "done", result }) + "\n";
+  return new Response(body, { headers: { "Content-Type": "application/x-ndjson" } });
+}
 
 function reply(body: unknown, status = 200): Response {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as Response;

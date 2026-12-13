@@ -4,8 +4,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { checkAnthropicModelCompat, fetchOpenAIModelCompat } from "./model-compat.ts";
 
-import { MODEL_LINES, DEFAULT_MODEL_LINEUP } from "../shared/models.ts";
-import type { ModelLineup, ModelProvider } from "../shared/models.ts";
+import { MODEL_LINES, DEFAULT_MODEL_LINEUP, MODEL_PROVIDER_LABELS } from "../shared/models.ts";
+import type { LineupChange, LineupProviderError, LineupSkip, ModelLineup, ModelProvider, UpdateModelsResult } from "../shared/models.ts";
 import type { Config } from "./config.ts";
 import type { ModelInfo } from "./model-compat.ts";
 export { MODEL_LINES, DEFAULT_MODEL_LINEUP };
@@ -13,13 +13,11 @@ type LineMap = Record<string, string | undefined>;
 type MutableLineup = Record<ModelProvider, LineMap>;
 type ParsedModel = { line: string; version: [number, number] };
 type Candidate = ParsedModel & { id: string; createdAt: number; model: ModelInfo };
-type Skip = { provider: ModelProvider; line: string; id: string; reason: string };
-type Change = { provider: ModelProvider; line: string; from: string | null; to: string | null };
-type ProviderError = { provider: ModelProvider; message: string };
-export interface UpdateResult {
-  success: boolean; message: string; code?: number;
-  data?: { errors: ProviderError[]; lineup?: ModelLineup; changes?: Change[]; skipped?: Skip[]; updatedAt?: string };
-}
+type Skip = LineupSkip;
+type Change = LineupChange;
+type ProviderError = LineupProviderError;
+export type UpdateResult = UpdateModelsResult;
+export type ReportProgress = (message: string) => void;
 type LineupConfig = Pick<Config, "modelLineupPath" | "openaiApiKey" | "openaiApiBaseUrl" | "anthropicApiKey">;
 let lineupConfig: LineupConfig | undefined;
 const providers = Object.keys(MODEL_LINES) as ModelProvider[];
@@ -36,6 +34,9 @@ let currentLineup = cloneLineup(DEFAULT_MODEL_LINEUP);
 let currentUpdatedAt: string | null = null;
 let isLineupLoaded = false;
 let isUpdateRunning = false;
+// Only one update runs at a time (isUpdateRunning), so the running update's reporter can live here
+// instead of being passed through every helper.
+let reportProgress: ReportProgress = ignoreProgress;
 
 export function getModelLineup() {
   ensureLineupLoaded();
@@ -75,10 +76,11 @@ export async function pickLatestOpenAIModels() {
   return selectLatestCandidates("openai", await collectOpenAICandidates());
 }
 
-export async function updateModelLineup(): Promise<UpdateResult> {
+export async function updateModelLineup(report: ReportProgress): Promise<UpdateResult> {
   ensureLineupLoaded();
   if (isUpdateRunning) return { success: false, message: "A model update is already running", code: 409 };
   isUpdateRunning = true;
+  reportProgress = report;
   try {
     return await runLineupUpdate();
   } catch (err) {
@@ -86,6 +88,7 @@ export async function updateModelLineup(): Promise<UpdateResult> {
     throw new Error(`Model lineup update failed: ${describeError(err)}`, { cause: err });
   } finally {
     isUpdateRunning = false;
+    reportProgress = ignoreProgress;
   }
 }
 
@@ -94,6 +97,7 @@ async function runLineupUpdate(): Promise<UpdateResult> {
   const errors: ProviderError[] = [];
   const skipped: Skip[] = [];
   for (const provider of providers) {
+    reportProgress(`Checking ${MODEL_PROVIDER_LABELS[provider]}'s model list…`);
     const result = await fetchProviderLineup(provider);
     if (result.error) {
       errors.push(result.error);
@@ -107,6 +111,7 @@ async function runLineupUpdate(): Promise<UpdateResult> {
   }
 
   const changes = buildChanges(nextLineup);
+  reportProgress("Saving the new model lineup…");
   const updatedAt = new Date().toISOString();
   storeLineup(nextLineup, updatedAt);
   currentLineup = nextLineup;
@@ -121,11 +126,13 @@ async function fetchProviderLineup(provider: ModelProvider) {
     return { lineup: { ...currentLineup[provider], ...ids }, skipped };
   } catch (err) {
     console.error(`[model-lineup] ${provider} model list failed:`, describeError(err));
+    reportProgress(`${MODEL_PROVIDER_LABELS[provider]} failed: ${describeError(err)}`);
     return { error: { provider, message: describeError(err) } };
   }
 }
 
 async function selectLatestCandidates(provider: ModelProvider, byLine: Record<string, Candidate[]>) {
+  reportProgress(`${MODEL_PROVIDER_LABELS[provider]}: found ${countCandidates(byLine)} model(s) in this app's model lines`);
   const ids: LineMap = {};
   const skipped: Skip[] = [];
   for (const line of Object.keys(byLine)) {
@@ -138,14 +145,22 @@ async function selectLatestCandidates(provider: ModelProvider, byLine: Record<st
 
 async function selectLineCandidate(provider: ModelProvider, line: string, candidates: Candidate[]) {
   const skipped: Skip[] = [];
+  const label = `${MODEL_PROVIDER_LABELS[provider]} ${line}`;
   for (const candidate of candidates) {
     if (isNotNewerThanCurrent(provider, line, candidate.version)) {
+      reportProgress(`${label}: ${currentLineup[provider][line]} is already the newest`);
       return { id: currentLineup[provider][line], skipped };
     }
+    reportProgress(`${label}: testing ${candidate.id}…`);
     const compat = provider === "openai"
       ? await checkOpenAICompat(candidate.id) : checkAnthropicModelCompat(candidate.model);
-    if (compat.compatible) return { id: candidate.id, skipped };
-    skipped.push(buildSkip(provider, line, candidate.id, compat.reason));
+    if (compat.compatible) {
+      reportProgress(`${label}: ${candidate.id} works with this app, switching to it`);
+      return { id: candidate.id, skipped };
+    }
+    const skip = buildSkip(provider, line, candidate.id, compat.reason);
+    reportProgress(`${label}: ${candidate.id} does not work with this app (${skip.reason})`);
+    skipped.push(skip);
   }
   return { id: undefined, skipped };
 }
@@ -206,6 +221,12 @@ function buildMessage(changes: Change[], skipped: Skip[], errors: ProviderError[
   if (skipped.length) message += `; ${skipped.length} newer model${skipped.length === 1 ? "" : "s"} not switched`;
   if (errors.length) message += `; ${errors.length} provider${errors.length === 1 ? "" : "s"} failed`;
   return message;
+}
+
+function countCandidates(byLine: Record<string, Candidate[]>) {
+  let count = 0;
+  for (const line of Object.keys(byLine)) count += byLine[line]!.length;
+  return count;
 }
 
 function ensureLineupLoaded() {
@@ -299,6 +320,8 @@ function getLineupConfig(): LineupConfig {
   return lineupConfig;
 }
 function getLineupPath() { return getLineupConfig().modelLineupPath; }
+
+function ignoreProgress(_message: string) {}
 
 function describeError(error: unknown): string { return error instanceof Error ? error.message : String(error); }
 

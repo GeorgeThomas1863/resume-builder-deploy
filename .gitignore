@@ -24,6 +24,10 @@ config/
 .remember/
 todo.txt
 
+# Real resumes dropped in the root while testing (fixtures live in tests/)
+/*.docx
+/*.pdf
+
 node_modules/
 dist/
 # Downloaded by scripts/fetch-pii-model.ts before dev and build

@@ -1,14 +1,20 @@
 import { requestJson } from "./api.ts";
 import { applyModelLineup } from "./model-select.ts";
 import { displayConfirmModal, displayMessageModal, hideAdminAuthModal, unhideAdminAuthModal } from "./modal.ts";
+import { displayLoading, displayLoadingStep, removeLoading } from "./loading.ts";
+import { readEventStream } from "./event-stream.ts";
+import { MODEL_LINES, MODEL_PROVIDER_LABELS } from "../shared/models.ts";
+import type { LineupChange, ModelLineup, ModelProvider, UpdateModelsEvent } from "../shared/models.ts";
 
 const CONFIRM_MESSAGE = "Check OpenAI and Anthropic for their newest models and switch each model line to its newest version that this app can run? Models that fail the compatibility check stay as they are.";
+const LOADING_HEADLINE = "Checking OpenAI and Anthropic for newer models…";
+const PROVIDER_ORDER = Object.keys(MODEL_LINES) as ModelProvider[];
 interface ProviderError { provider: string; message: string }
 interface UpdateResult {
   success?: boolean;
   message?: string;
   status?: number;
-  data?: { lineup?: unknown; skipped?: { id: string; reason: string }[]; errors?: ProviderError[] };
+  data?: { lineup?: unknown; changes?: LineupChange[]; skipped?: { id: string; reason: string }[]; errors?: ProviderError[]; updatedAt?: string };
 }
 let isRunning = false;
 let isCheckingAdmin = false;
@@ -63,7 +69,9 @@ export async function executeUpdateModels(): Promise<void> {
     const confirmed = await displayConfirmModal("Update Models", CONFIRM_MESSAGE, "Update Models", "Cancel");
     if (!confirmed) return;
     setButtonLoading(button, true);
+    displayLoading(LOADING_HEADLINE);
     const result = await postUpdateModels();
+    removeLoading();
     setButtonLoading(button, false);
     if (result.status === 403) return requestAdminForUpdate();
     await displayUpdateResult(result);
@@ -87,13 +95,33 @@ function setButtonLoading(button: HTMLButtonElement | null, isLoading: boolean):
 }
 
 async function postUpdateModels(): Promise<UpdateResult> {
+  let response: Response;
   try {
-    const response = await requestJson<UpdateResult>("/update-models", "POST", { route: "/update-models" });
-    return { ...response.data, status: response.status };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not reach the server";
-    return { success: false, message: message.startsWith("Could not reach") ? "Could not reach the server" : message };
+    response = await fetch("/update-models", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ route: "/update-models" }) });
+  } catch {
+    return { success: false, message: "Could not reach the server" };
   }
+  if (!response.ok) return readUpdateRefusal(response);
+  try {
+    return await readEventStream<UpdateModelsEvent, UpdateResult>(response, "Update Models failed", showUpdateProgress);
+  } catch (error) {
+    return { success: false, message: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+// Requests turned away before the update starts (such as a missing admin login) get a plain JSON reply.
+async function readUpdateRefusal(response: Response): Promise<UpdateResult> {
+  try {
+    return { ...await response.json() as UpdateResult, status: response.status };
+  } catch {
+    return { success: false, message: `Server error (${response.status})`, status: response.status };
+  }
+}
+
+function showUpdateProgress(event: UpdateModelsEvent): UpdateResult | undefined {
+  if (event.type === "done") return event.result;
+  displayLoadingStep(event.message);
+  return undefined;
 }
 
 async function displayUpdateResult(result: UpdateResult): Promise<void> {
@@ -107,9 +135,33 @@ async function displayUpdateResult(result: UpdateResult): Promise<void> {
 
 function buildResultLines(result: UpdateResult): string[] {
   const lines = [result.message || "Models updated."];
+  lines.push(...buildLineupLines(result.data));
   for (const item of result.data?.skipped ?? []) lines.push(`Not switched: ${item.id} (${item.reason})`);
   lines.push(...buildErrorLines(result.data?.errors));
+  if (result.data?.updatedAt) lines.push(`Saved at ${new Date(result.data.updatedAt).toLocaleString()}`);
   return lines;
+}
+
+function buildLineupLines(data: UpdateResult["data"]): string[] {
+  const lineup = data?.lineup as ModelLineup | undefined;
+  if (!lineup) return [];
+  const lines: string[] = [];
+  for (const provider of PROVIDER_ORDER) {
+    for (const line of MODEL_LINES[provider]) {
+      const id = (lineup[provider] as Record<string, string | undefined> | undefined)?.[line] ?? "(none)";
+      const change = findChange(data?.changes, provider, line);
+      const status = change ? `switched from ${change.from ?? "(none)"}` : "no change";
+      lines.push(`${MODEL_PROVIDER_LABELS[provider]} ${line}: ${id} (${status})`);
+    }
+  }
+  return lines;
+}
+
+function findChange(changes: LineupChange[] = [], provider: ModelProvider, line: string): LineupChange | undefined {
+  for (const change of changes) {
+    if (change.provider === provider && change.line === line) return change;
+  }
+  return undefined;
 }
 
 function buildErrorLines(errors: ProviderError[] = []): string[] {

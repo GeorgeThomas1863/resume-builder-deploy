@@ -1,5 +1,5 @@
 import type { Provider } from "../shared/models.ts";
-import type { AiResume, MetadataTemplate, SubmitRequest, SubmitResponse } from "../shared/resume-types.ts";
+import type { AiResume, MetadataTemplate, SubmitEvent, SubmitRequest, SubmitResponse } from "../shared/resume-types.ts";
 import { loadStoredResume } from "./resume-input.ts";
 import { maskPersonalDetails, restorePersonalDetails } from "./personal-details.ts";
 import type { PersonalDetails, Placeholder } from "./personal-details.ts";
@@ -8,10 +8,12 @@ import { applyDocxMetadata, resolveEditingTime } from "./docx-metadata.ts";
 import type { EditingTime } from "./docx-metadata.ts";
 import { buildResumeFileName } from "./filename.ts";
 import { downloadBlob } from "./download.ts";
-import { displayLoading, displayResult } from "./loading.ts";
+import { displayLoading, displayLoadingAudit, displayLoadingStep, displayResult, displayStartError } from "./loading.ts";
+import { readEventStream } from "./event-stream.ts";
 
 type AuthorChoice = { inject: boolean; docxAuthor: string | null };
 type Submission = { request: SubmitRequest; editingTime: EditingTime; author: AuthorChoice; personal: PersonalDetails; placeholders: Placeholder[] };
+const LOADING_HEADLINE = "Processing your garbage, should take 30-60 seconds, inshaAllah";
 const EMPTY_METADATA_TEMPLATE: MetadataTemplate = { coreXml: null, appXml: null };
 let isSubmitting = false;
 
@@ -20,7 +22,7 @@ export async function submitResume(): Promise<void> {
   const submission = validateSubmission();
   if (!submission) return;
   isSubmitting = true;
-  displayLoading();
+  displayLoading(LOADING_HEADLINE);
   try {
     await generateAndDownloadResume(submission);
   } finally {
@@ -38,7 +40,7 @@ function validateSubmission(): Submission | undefined {
     const editingTime = resolveEditingTime(readCheckbox("editing-time-checkbox"), readValue("editing-minutes-input"));
     return readStoredSubmission(jobInput, editingTime);
   } catch (error) {
-    displayResult(readErrorMessage(error), false);
+    displayStartError(readErrorMessage(error));
     return;
   }
 }
@@ -70,7 +72,7 @@ function buildSubmitRequest(jobInput: string, resumeText: string): SubmitRequest
 async function generateAndDownloadResume(submission: Submission): Promise<void> {
   let resume: AiResume;
   try {
-    resume = restorePersonalDetails(await requestGeneratedResume(submission.request), submission.placeholders);
+    resume = restorePersonalDetails(await requestGeneratedResume(submission), submission.placeholders);
   } catch (error) {
     displayResult(readErrorMessage(error), false);
     return;
@@ -83,12 +85,21 @@ async function generateAndDownloadResume(submission: Submission): Promise<void> 
   }
 }
 
-async function requestGeneratedResume(request: SubmitRequest): Promise<AiResume> {
+async function requestGeneratedResume({ request, placeholders }: Submission): Promise<AiResume> {
   const response = await postSubmitRequest(request);
-  const data = await readSubmitResponse(response);
-  if (!response.ok) throw new Error(readServerError(data, `Run failed: server error (${response.status})`));
-  if (!data || !data.success || !data.resume) throw new Error(readServerError(data, "Resume build failed"));
-  return data.resume;
+  if (!response.ok) {
+    const data = await readSubmitResponse(response);
+    throw new Error(readServerError(data, `Run failed: server error (${response.status})`));
+  }
+  return readEventStream<SubmitEvent, AiResume>(response, "Resume build failed", event => handleSubmitEvent(event, placeholders));
+}
+
+function handleSubmitEvent(event: SubmitEvent, placeholders: Placeholder[]): AiResume | undefined {
+  if (event.type === "error") throw new Error(event.error || "Resume build failed");
+  if (event.type === "done") return event.resume;
+  if (event.type === "progress") displayLoadingStep(event.message);
+  else displayLoadingAudit(restorePersonalDetails(event.audit, placeholders));
+  return undefined;
 }
 
 async function postSubmitRequest(request: SubmitRequest): Promise<Response> {
@@ -103,16 +114,15 @@ async function postSubmitRequest(request: SubmitRequest): Promise<Response> {
   }
 }
 
-async function readSubmitResponse(response: Response): Promise<SubmitResponse | undefined> {
+async function readSubmitResponse(response: Response): Promise<SubmitResponse> {
   try {
     return await response.json() as SubmitResponse;
   } catch (error) {
-    if (!response.ok) throw new Error(`Run failed: server error (${response.status})`, { cause: error });
-    throw new Error("Resume build failed", { cause: error });
+    throw new Error(`Run failed: server error (${response.status})`, { cause: error });
   }
 }
 
-function readServerError(data: SubmitResponse | undefined, fallback: string): string {
+function readServerError(data: SubmitResponse, fallback: string): string {
   return data && "error" in data && typeof data.error === "string" && data.error ? data.error : fallback;
 }
 

@@ -46,7 +46,10 @@ src/server/
   auth.ts               Site/admin auth, timing-safe passwords, rate limits, guards
   submit.ts             Validate request, call pipeline, respond
   pipeline.ts           Builder -> screener -> checked JSON; draft fallback
-  ai.ts                 Provider clients and requests
+  ai.ts                 Provider clients and requests; returns text plus token usage
+  ai-cost.ts            Log tokens, time and dollar cost per AI pass and per run
+  event-stream.ts       Start a line-by-line event reply and write each event
+  debug-log.ts          Log everything sent to the browser when LOG_SENT_DATA is on (testing only)
   messages.ts           Prompts, user messages and schemas
   model-lineup.ts       Model discovery and lineup persistence
   model-compat.ts       Structured-output compatibility checks
@@ -58,6 +61,7 @@ src/client/
   *.html                Main, auth and error pages
   main.ts, auth.ts, error.ts   Page entry points
   api.ts                JSON fetch helper
+  event-stream.ts       Read line-by-line progress events (POST /submit, POST /update-models)
   resume-input.ts       File checks, extraction and 24-hour localStorage cache
   personal-details.ts   Detect name/contact details, swap them for placeholders, restore them
   pii-model.ts          Load the on-device personal-details model and list what it finds
@@ -83,7 +87,7 @@ Dockerfile, docker-compose.yml, .dockerignore   Container deployment
 
 1. Browser validates and extracts a selected DOCX/PDF. It keeps text, filename and automatically detected personal details (name and contact items, found by rules plus the on-device model) in localStorage for 24 hours; Delete Resume clears them. Scanned PDFs have no text support.
    Before sending, the browser replaces the name, last name and every contact item (plus any email, phone or link found anywhere) with `[NAME]`, `[LAST_NAME]` and `[CONTACT_n]`. The AI returns no name or contact fields; the browser restores placeholders in its reply and builds the header from its own copy.
-2. Browser sends JSON containing `resumeText`, pasted `jobInput` and AI options to `POST /submit`. The server validates a maximum 1 MB JSON body, runs builder then screener, and returns `{ success: true, resume }`. Screener failure falls back to the valid builder draft. Never log request bodies or resume text.
+2. Browser sends JSON containing `resumeText`, pasted `jobInput` and AI options to `POST /submit`. The server validates a maximum 1 MB JSON body (invalid requests get a JSON 400), then streams one JSON event per line (`application/x-ndjson`): `progress` messages, the screener's `audit` findings, and finally `done` with the resume or `error`. The loading screen lists each step and the findings. Screener failure falls back to the valid builder draft. Never log request bodies or resume text.
 3. Browser builds the DOCX, fetches template XML, stamps metadata and author, constructs the filename and downloads a Blob. All jobs and education entries render; there is no fixed job count.
 
 | Route | Purpose |
@@ -94,7 +98,7 @@ Dockerfile, docker-compose.yml, .dockerignore   Container deployment
 | `POST /admin-auth-submit` | Admin password login |
 | `POST /submit` | Authenticated two-pass AI generation |
 | `GET /model-lineup` | Authenticated current lineup |
-| `POST /update-models` | Admin-only model update |
+| `POST /update-models` | Admin-only model update; streams progress lines, then the result |
 | `GET /docx-metadata-template` | Authenticated template XML; null fields if unavailable |
 | `GET /401` | Wrong-password page; unmatched routes use error pages |
 
@@ -119,6 +123,7 @@ No upload, check-file, delete-resume or default-save-dir endpoints exist.
 | `LOCAL_API_BASE_URL` | Optional at startup; configure for the local provider |
 | `MODEL_LINEUP_PATH` | `config/model-lineup.json`; Compose sets `/data/model-lineup.json` |
 | `INJECT_DOC_DEFAULT_PATH` | Optional owner's DOCX metadata template; no default |
+| `LOG_SENT_DATA` | Off; `on` logs everything sent to the browser, resume text included. Testing only, never in production |
 
 ## Docker
 
@@ -139,6 +144,9 @@ The named `lineup-data` volume mounts at `/data`, owned by `node`, and persists 
 
 ## Gotchas
 
+- `/submit` and `/update-models` stream their replies and send `X-Accel-Buffering: no` so nginx passes each progress line on as it arrives; if progress shows up all at once behind a proxy, that proxy is buffering.
+- Each AI pass logs a `[cost]` line (tokens, seconds, dollars). Prices live in `MODEL_PRICES` in `src/shared/models.ts` and must be updated by hand when providers change prices or new models are added; a model without a price logs "no price listed".
+- `LOG_SENT_DATA=on` logs resume text sent to the browser. It is for testing only; leave it unset or `off` in the production `.env`. Startup warns in the log while it is on.
 - Host nginx needs `proxy_read_timeout` raised, for example to `600s`: two AI passes can take minutes; nginx defaults to 60 seconds.
 - `trust proxy 1` assumes exactly one proxy in front of Express. Production cookies are secure; authenticated use needs HTTPS through that proxy. The loopback HTTP URL can serve the auth page.
 - Sessions and auth rate-limit counters live in memory. Restarting logs everyone out and resets counters. There is no persistent session store.

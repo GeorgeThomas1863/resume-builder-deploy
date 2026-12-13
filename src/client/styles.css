@@ -694,6 +694,47 @@ h3 {
   display: none;
 }
 
+.loading-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 90%;
+  max-width: 640px;
+  max-height: 45vh;
+  overflow-y: auto;
+  margin: 20px 0;
+  color: #444;
+  font-size: 15px;
+  line-height: 1.45;
+  text-align: left;
+}
+
+.loading-steps:empty {
+  display: none;
+}
+
+.loading-step::before {
+  content: "• ";
+  color: #2563a8;
+}
+
+.loading-audit {
+  padding: 12px 14px;
+  background: #f7f7f7;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+}
+
+.loading-audit-title {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.loading-audit-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .run-result-panel {
   display: none;
   flex-direction: column;

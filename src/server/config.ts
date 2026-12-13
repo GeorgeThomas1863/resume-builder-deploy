@@ -12,6 +12,7 @@ export interface Config {
   readonly localApiBaseUrl: string | undefined;
   readonly modelLineupPath: string;
   readonly injectDocDefaultPath: string | undefined;
+  readonly logSentData: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Readonly<Config> {
@@ -29,12 +30,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Readonly<Confi
     localApiBaseUrl: env.LOCAL_API_BASE_URL,
     modelLineupPath: env.MODEL_LINEUP_PATH || "config/model-lineup.json",
     injectDocDefaultPath: env.INJECT_DOC_DEFAULT_PATH,
+    logSentData: parseSwitch(env.LOG_SENT_DATA, "LOG_SENT_DATA"),
   });
 }
 
 function requireVariable(value: string | undefined, name: string): string {
   if (!value) throw new Error(`Missing required environment variable: ${name}`);
   return value;
+}
+
+// Unset means off. A value that is neither on nor off stops startup rather than guessing.
+function parseSwitch(value: string | undefined, name: string): boolean {
+  const normalized = (value ?? "").trim().toLowerCase();
+  if (["on", "true", "1", "yes"].includes(normalized)) return true;
+  if (["", "off", "false", "0", "no"].includes(normalized)) return false;
+  throw new Error(`Invalid environment variable: ${name} must be on or off`);
 }
 
 function parsePort(value: string): number {

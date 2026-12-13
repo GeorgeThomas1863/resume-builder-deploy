@@ -12,6 +12,7 @@ describe("loadConfig", () => {
     expect(config.modelLineupPath).toBe("config/model-lineup.json");
     expect(config.injectDocDefaultPath).toBeUndefined();
     expect(config.openaiApiKey).toBeUndefined();
+    expect(config.logSentData).toBe(false);
     expect(Object.isFrozen(config)).toBe(true);
   });
 
@@ -27,17 +28,25 @@ describe("loadConfig", () => {
       PORT: "4321", HOST: "0.0.0.0", SESSION_SECRET: "shell-secret", PW: "shell-site", ADMIN_PW: "shell-admin",
       NODE_ENV: "production", OPENAI_API_KEY: "fake-openai", OPENAI_API_BASE_URL: "https://openai.example/v1",
       ANTHROPIC_API_KEY: "fake-anthropic", LOCAL_API_KEY: "fake-local", LOCAL_API_BASE_URL: "http://localhost:1234/v1",
-      MODEL_LINEUP_PATH: "custom/lineup.json", INJECT_DOC_DEFAULT_PATH: "custom/template.docx",
+      MODEL_LINEUP_PATH: "custom/lineup.json", INJECT_DOC_DEFAULT_PATH: "custom/template.docx", LOG_SENT_DATA: "on",
     };
     const config = loadConfig(env);
     expect(config).toEqual({
       port: 4321, host: env.HOST, sessionSecret: env.SESSION_SECRET, pw: env.PW, adminPw: env.ADMIN_PW,
       nodeEnv: env.NODE_ENV, openaiApiKey: env.OPENAI_API_KEY, openaiApiBaseUrl: env.OPENAI_API_BASE_URL,
       anthropicApiKey: env.ANTHROPIC_API_KEY, localApiKey: env.LOCAL_API_KEY, localApiBaseUrl: env.LOCAL_API_BASE_URL,
-      modelLineupPath: env.MODEL_LINEUP_PATH, injectDocDefaultPath: env.INJECT_DOC_DEFAULT_PATH,
+      modelLineupPath: env.MODEL_LINEUP_PATH, injectDocDefaultPath: env.INJECT_DOC_DEFAULT_PATH, logSentData: true,
     });
     env.HOST = "changed";
     expect(config.host).toBe("0.0.0.0");
+  });
+
+  it.each([["ON", true], ["true", true], ["1", true], ["off", false], ["false", false], ["0", false], ["", false]])("reads LOG_SENT_DATA=%s as %s", (value, expected) => {
+    expect(loadConfig({ ...requiredEnv, LOG_SENT_DATA: value }).logSentData).toBe(expected);
+  });
+
+  it("rejects a LOG_SENT_DATA value that is neither on nor off", () => {
+    expect(() => loadConfig({ ...requiredEnv, LOG_SENT_DATA: "maybe" })).toThrow("Invalid environment variable: LOG_SENT_DATA must be on or off");
   });
 
   for (const port of ["abc", "0", "65536", "3000.5"]) {

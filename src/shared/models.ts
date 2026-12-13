@@ -5,6 +5,16 @@ export interface ModelLineup {
   openai: Partial<Record<"astra" | "sol" | "terra" | "luna", string>>;
   anthropic: Partial<Record<"fable" | "opus" | "sonnet" | "haiku", string>>;
 }
+export const MODEL_PROVIDER_LABELS: Readonly<Record<ModelProvider, string>> = { openai: "OpenAI", anthropic: "Anthropic" };
+export type LineupSkip = { provider: ModelProvider; line: string; id: string; reason: string };
+export type LineupChange = { provider: ModelProvider; line: string; from: string | null; to: string | null };
+export type LineupProviderError = { provider: ModelProvider; message: string };
+export interface UpdateModelsResult {
+  success: boolean; message: string; code?: number;
+  data?: { errors: LineupProviderError[]; lineup?: ModelLineup; changes?: LineupChange[]; skipped?: LineupSkip[]; updatedAt?: string };
+}
+// POST /update-models answers an admin with one JSON event per line while it checks the providers.
+export type UpdateModelsEvent = { type: "progress"; message: string } | { type: "done"; result: UpdateModelsResult };
 export const PROVIDERS = [
   { value: "chatgpt", text: "ChatGPT" },
   { value: "claude", text: "Claude" },
@@ -26,6 +36,23 @@ export const CHATGPT_EXTRA_MODELS: readonly ModelOption[] = [
 export const LOCAL_MODELS: readonly ModelOption[] = [
   { value: "meta-llama-3.1-8b-instruct", text: "Meta-Llama 3.1 8B Instruct" },
 ];
+export interface ModelPrice { input: number; cachedInput: number; cacheWrite: number; output: number }
+// US dollars per million tokens, standard tier, checked 2026-12-12 on the OpenAI and Anthropic pricing pages.
+// Short-context rates only: OpenAI charges more above 272K input tokens and Claude Haiku 5.5 above 100K.
+// cacheWrite is the Claude one-hour cache write rate (2x input); OpenAI does not bill cache writes.
+export const MODEL_PRICES: Readonly<Record<string, ModelPrice>> = {
+  "gpt-6.2-astra": { input: 8, cachedInput: 0.4, cacheWrite: 0, output: 40 },
+  "gpt-6.2-sol": { input: 2, cachedInput: 0.1, cacheWrite: 0, output: 10 },
+  "gpt-6.1-terra": { input: 1, cachedInput: 0.05, cacheWrite: 0, output: 5 },
+  "gpt-6-luna": { input: 0.1, cachedInput: 0.01, cacheWrite: 0, output: 0.5 },
+  "gpt-5.5": { input: 5, cachedInput: 0.5, cacheWrite: 0, output: 30 },
+  "gpt-5.4-mini": { input: 0.75, cachedInput: 0.075, cacheWrite: 0, output: 4.5 },
+  "gpt-5.4-nano": { input: 0.2, cachedInput: 0.02, cacheWrite: 0, output: 1.25 },
+  "claude-fable-5-2": { input: 8, cachedInput: 0.2, cacheWrite: 16, output: 40 },
+  "claude-opus-5-5": { input: 4, cachedInput: 0.2, cacheWrite: 8, output: 20 },
+  "claude-sonnet-5-5": { input: 2, cachedInput: 0.1, cacheWrite: 4, output: 10 },
+  "claude-haiku-5-5": { input: 0.1, cachedInput: 0.01, cacheWrite: 0.2, output: 0.5 },
+};
 export const BUILDER_DEFAULT_LINES = { chatgpt: "terra", claude: "opus" } as const;
 export const SCREENER_DEFAULT_LINES = { chatgpt: "sol", claude: "opus" } as const;
 // Below the 128K output cap of every offered Claude and OpenAI model; the cap also counts reasoning tokens.
