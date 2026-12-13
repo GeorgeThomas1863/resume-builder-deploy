@@ -124,7 +124,7 @@ function showUploadedResume(fileName: string): void {
 function resetUploadRow(): void {
   const button = getInput<HTMLButtonElement>("upload-button");
   const status = getInput<HTMLElement>("upload-status");
-  button.textContent = "Upload your GARBAGE resume";
+  button.textContent = "Upload Your Garbage Resume";
   delete button.dataset.uploadedFile;
   status.textContent = "";
   status.title = "";

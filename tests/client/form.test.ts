@@ -175,7 +175,7 @@ describe("browser resume row", () => {
   it("deletes storage and restores RB post-delete state", () => {
     deleteResume();
     expect(clearStoredResume).toHaveBeenCalledOnce();
-    expect(input("upload-button").textContent).toBe("Upload your GARBAGE resume");
+    expect(input("upload-button").textContent).toBe("Upload Your Garbage Resume");
     expect(input("upload-status").textContent).toBe("");
     expect(input("upload-status").style.display).toBe("none");
     expect(input("delete-resume-button").style.display).toBe("none");

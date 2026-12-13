@@ -162,9 +162,14 @@ h3 {
   gap: 0.75rem;
 }
 
+/* One line at every width: the text shrinks in media-styles.css, and an ellipsis is the last resort */
 #upload-actions .btn-upload {
   flex: 1 1 auto;
   width: auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 #model-options-toggle {
@@ -403,6 +408,8 @@ h3 {
 #model-options-list-item .form-select {
   padding-top: 6px;
   padding-bottom: 6px;
+  padding-right: 34px;
+  background-position: right 11px center;
   font-size: 14px;
 }
 
@@ -512,14 +519,42 @@ h3 {
 
 .modal-button-wrapper button {
   flex: 1;
+  min-width: 0;
+  white-space: nowrap;
 }
 
+/* Same shape and type as .btn-submit, in grey */
 .btn-cancel {
+  padding: 16px 24px;
+  font-family: "Roboto Condensed", sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: #ffffff;
   background: #6b7280;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.2s ease;
 }
 
 .btn-cancel:hover {
   background: #4b5563;
+}
+
+/* Confirm dialogs give Cancel both classes; this outranks .btn-submit's blue */
+.btn-submit.btn-cancel {
+  background: #6b7280;
+  box-shadow: none;
+}
+
+.btn-submit.btn-cancel:hover {
+  background: #4b5563;
+}
+
+.btn-submit.btn-cancel:active {
+  background: #374151;
 }
 
 /* +++++++++++++++++++++++++++++++++++++++++++++++++ */
@@ -620,6 +655,7 @@ h3 {
 .btn-upload {
   width: 100%;
   padding: 16px 24px;
+  font-family: "Roboto Condensed", sans-serif;
   font-size: 14px;
   font-weight: 600;
   text-transform: uppercase;

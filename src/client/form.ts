@@ -52,7 +52,7 @@ function buildUploadRow(): HTMLElement {
   const controls = createElement("div", "", "upload-row-wrapper");
   controls.append(status, remove);
   const actions = createElement("div", "upload-actions");
-  actions.append(buildButton("upload-button", "btn-upload", "Upload your default resume", "upload-button"), buildOptionsToggle());
+  actions.append(buildButton("upload-button", "btn-upload", "Upload Your Garbage Resume", "upload-button"), buildOptionsToggle());
   row.append(input, actions, controls);
   return row;
 }
