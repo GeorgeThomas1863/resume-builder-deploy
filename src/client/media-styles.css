@@ -590,3 +590,21 @@
     -webkit-tap-highlight-color: rgba(37, 99, 168, 0.1);
   }
 }
+
+/* Filename and Delete Resume side by side (everywhere but upright phones, where they stack):
+   give the filename the same top margin as the Delete button so the two sit centered on one line */
+@media not all and (max-width: 768px) and (orientation: portrait) {
+  .upload-row-wrapper {
+    align-items: center;
+  }
+
+  .upload-row-wrapper .upload-status {
+    margin-top: 1rem;
+  }
+}
+
+@media (max-width: 700px) and (orientation: landscape) {
+  .upload-row-wrapper .upload-status {
+    margin-top: 0.5rem;
+  }
+}
