@@ -13,7 +13,8 @@ vi.mock("../../src/client/docx-metadata.ts", async (importOriginal) => {
   return { ...original, applyDocxMetadata: vi.fn() };
 });
 
-const resume = { name: "Alex Test", contact: [], summary: "", experience: [], education: [], skills: [], targetCompany: "Example", targetTitle: "Engineer" };
+const personal = { name: "Alex Test", contact: ["alex@example.test"], otherContact: [] };
+const resume = { summary: "", experience: [], education: [], skills: [], targetCompany: "Example", targetTitle: "Engineer" };
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
@@ -37,7 +38,7 @@ afterEach(() => {
 
 describe("browser submission", () => {
   it("posts resume text as JSON and downloads the generated Word file", async () => {
-    saveStoredResume({ fileName: "source.docx", text: "Stored resume text", docxAuthor: null });
+    saveStoredResume({ fileName: "source.docx", text: "Stored resume text", docxAuthor: null, personal });
     fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume }));
     fetchMock.mockResolvedValueOnce(Response.json({ coreXml: null, appXml: null }));
     await submitResume();
@@ -45,14 +46,14 @@ describe("browser submission", () => {
     expect(route).toBe("/submit");
     expect(options.headers).toEqual({ "Content-Type": "application/json" });
     expect(JSON.parse(options.body)).toEqual({ resumeText: "Stored resume text", jobInput: "Job description", aiType: "chatgpt", modelType: "gpt-6.1-terra", screenerAiType: "chatgpt", screenerModelType: "gpt-6.2-sol", verbose: true });
-    expect(buildResumeDocx).toHaveBeenCalledWith(resume, true);
+    expect(buildResumeDocx).toHaveBeenCalledWith(resume, personal, true);
     expect(applyDocxMetadata).toHaveBeenCalledWith(expect.any(Blob), { template: { coreXml: null, appXml: null }, editingTime: { include: true, minutes: null }, authorName: "Alex Test" });
     expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), expect.stringMatching(/^Example_Engineer_Resume_Test_\w{3}\d{4}\.docx$/));
     expect(document.getElementById("run-result-message")?.textContent).toMatch(/^Success — downloaded Example_/);
   });
 
   it("still downloads when the metadata template cannot be loaded", async () => {
-    saveStoredResume({ fileName: "source.docx", text: "Stored resume text", docxAuthor: null });
+    saveStoredResume({ fileName: "source.docx", text: "Stored resume text", docxAuthor: null, personal });
     vi.spyOn(console, "warn").mockImplementation(() => {});
     fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume }));
     fetchMock.mockResolvedValueOnce(Response.json({ success: false, error: "Not authenticated" }, { status: 401 }));
@@ -63,7 +64,7 @@ describe("browser submission", () => {
   });
 
   it("ignores a second submit while a run is in progress", async () => {
-    saveStoredResume({ fileName: "source.docx", text: "Stored resume text", docxAuthor: null });
+    saveStoredResume({ fileName: "source.docx", text: "Stored resume text", docxAuthor: null, personal });
     fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume }));
     fetchMock.mockResolvedValueOnce(Response.json({ coreXml: null, appXml: null }));
     const first = submitResume();
@@ -92,7 +93,7 @@ describe("browser submission", () => {
   });
 
   it("leaves editing time out and ignores the minutes box when the editing time checkbox is off", async () => {
-    saveStoredResume({ fileName: "source.docx", text: "Stored resume text", docxAuthor: null });
+    saveStoredResume({ fileName: "source.docx", text: "Stored resume text", docxAuthor: null, personal });
     (document.getElementById("editing-time-checkbox") as HTMLInputElement).checked = false;
     setValue("editing-minutes-input", "not a number");
     fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume }));
@@ -107,12 +108,23 @@ describe("browser submission", () => {
     ["the name on the resume when the upload names nobody (PDFs, nameless Word files)", null, true, "Alex Test"],
     ["no author when the switch is off", "Leo Editor", false, null],
   ])("sets the finished document's author to %s", async (_case, docxAuthor, inject, expected) => {
-    saveStoredResume({ fileName: "source.docx", text: "Stored resume text", docxAuthor });
+    saveStoredResume({ fileName: "source.docx", text: "Stored resume text", docxAuthor, personal });
     (document.getElementById("author-name-checkbox") as HTMLInputElement).checked = inject;
     fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume }));
     fetchMock.mockResolvedValueOnce(Response.json({ coreXml: null, appXml: null }));
     await submitResume();
     expect(vi.mocked(applyDocxMetadata).mock.calls[0]![1].authorName).toBe(expected);
+  });
+
+  it("sends the resume with the name and contact details replaced, then puts them back in the document", async () => {
+    saveStoredResume({ fileName: "source.docx", text: "Alex Test\nalex@example.test | 555-123-4567\nFounded Test Labs", docxAuthor: null, personal });
+    const aiResume = { ...resume, summary: "Founder of [LAST_NAME] Labs; reach [CONTACT_1]" };
+    fetchMock.mockResolvedValueOnce(Response.json({ success: true, resume: aiResume }));
+    fetchMock.mockResolvedValueOnce(Response.json({ coreXml: null, appXml: null }));
+    await submitResume();
+    const sentText = JSON.parse(fetchMock.mock.calls[0]![1].body).resumeText;
+    expect(sentText).toBe("[NAME]\n[CONTACT_1] | [CONTACT_2]\nFounded [LAST_NAME] Labs");
+    expect(vi.mocked(buildResumeDocx).mock.calls[0]![0].summary).toBe("Founder of Test Labs; reach alex@example.test");
   });
 
   it("alerts when there is no stored resume", async () => {
@@ -128,7 +140,7 @@ describe("browser submission", () => {
     ["invalid", "Resume build failed"],
     ["build", "Resume build failed: broken document"],
   ])("shows the expected %s failure", async (failure, message) => {
-    saveStoredResume({ fileName: "source.pdf", text: "resume", docxAuthor: null });
+    saveStoredResume({ fileName: "source.pdf", text: "resume", docxAuthor: null, personal });
     configureFailure(failure);
     await submitResume();
     expect(document.getElementById("run-result-message")?.textContent).toBe(message);

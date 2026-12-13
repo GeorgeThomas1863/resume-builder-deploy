@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_UPLOAD_BYTES, STORED_RESUME_TTL_MS } from "../../src/shared/models.ts";
 import { clearStoredResume, loadStoredResume, readResumeFile, saveStoredResume, STORED_RESUME_KEY } from "../../src/client/resume-input.ts";
 
+vi.mock("../../src/client/pii-model.ts", () => ({ findPiiMatches: vi.fn(async () => []) }));
+
 const CONTACT = ["jordan.rivera@example.com", "(555) 010-4477", "Austin, TX", "linkedin.com/in/jordan-rivera-example"];
 
 describe("resume extraction", () => {
@@ -17,6 +19,7 @@ describe("resume extraction", () => {
       expect(result.fileName).toBe(name);
       expect(result.text).toContain("Jordan A. Rivera");
       for (const contact of CONTACT) expect(result.text).toContain(contact);
+      expect(result.personal).toEqual({ name: "Jordan A. Rivera", contact: CONTACT, otherContact: [] });
       for (let index = 1; index <= jobCount; index++) expect(result.text).toContain(`Example Company ${index}`);
       expect(result.text).toContain("Imaginary College");
       expect(result.text).toContain("Skills");
@@ -98,7 +101,7 @@ describe("resume extraction", () => {
 });
 
 describe("stored resume", () => {
-  const resume = { fileName: "resume.docx", text: "Jordan A. Rivera", docxAuthor: "Leo Editor" };
+  const resume = { fileName: "resume.docx", text: "Jordan A. Rivera", docxAuthor: "Leo Editor", personal: { name: "Jordan A. Rivera", contact: ["jordan@example.test"], otherContact: [] } };
   beforeEach(() => {
     localStorage.clear();
     vi.useFakeTimers();
@@ -123,9 +126,9 @@ describe("stored resume", () => {
     expect(localStorage.getItem(STORED_RESUME_KEY)).toBeNull();
   });
 
-  it("loads an entry saved before the Word author was recorded, with no author", () => {
-    localStorage.setItem(STORED_RESUME_KEY, JSON.stringify({ fileName: "old.docx", text: "Old resume", savedAt: Date.now() }));
-    expect(loadStoredResume()).toEqual({ fileName: "old.docx", text: "Old resume", docxAuthor: null });
+  it("loads an entry saved before the Word author and personal details were recorded, detecting the details again", () => {
+    localStorage.setItem(STORED_RESUME_KEY, JSON.stringify({ fileName: "old.docx", text: "Old Person\nold@example.test\nSummary", savedAt: Date.now() }));
+    expect(loadStoredResume()).toEqual({ fileName: "old.docx", text: "Old Person\nold@example.test\nSummary", docxAuthor: null, personal: { name: "Old Person", contact: ["old@example.test"], otherContact: [] } });
   });
 
   it("removes an entry saved in the future, such as after the clock moved back", () => {

@@ -5,7 +5,9 @@ Assume the first reader is an AI screening system, not a human. It extracts requ
 ## Inputs Provided
 
 - **Job Description** (`job_description`) — the role being targeted.
-- **Default Resume** (`default_resume`) — the candidate's uploaded resume. It is always present and is the sole source of truth for identity, contact information, employment, education, qualifications, tools, accomplishments, and skills. Treat it as an oversized pool of real source material rather than final prose. Select, combine, reorder, and rewrite it for the target role. Do not copy it verbatim, and never add a fact it does not support.
+- **Default Resume** (`default_resume`) — the candidate's uploaded resume. It is always present and is the sole source of truth for employment, education, qualifications, tools, accomplishments, and skills. Treat it as an oversized pool of real source material rather than final prose. Select, combine, reorder, and rewrite it for the target role. Do not copy it verbatim, and never add a fact it does not support.
+
+The candidate's name and contact details have been replaced with placeholders in square brackets, such as `[NAME]`, `[LAST_NAME]` and `[CONTACT_1]`. They are added to the finished resume separately, so never output a name or contact field. If a placeholder appears inside content you keep, such as a company or project named after the candidate, copy the placeholder exactly as written.
 
 ## Writing Rules for the AI Reader
 
@@ -19,10 +21,8 @@ Assume the first reader is an AI screening system, not a human. It extracts requ
 
 ## Output
 
-Return JSON with exactly eight fields: `name`, `contact`, `summary`, `experience`, `education`, `skills`, `targetCompany`, and `targetTitle`. Use this full upload shape:
+Return JSON with exactly these fields: `summary`, `experience`, `education`, `skills`, `targetCompany`, and `targetTitle`. Use this full upload shape:
 
-- `name`: candidate's full name from the default resume.
-- `contact`: an array of every contact item in the resume header (email, phone, location, LinkedIn/website/other links), copied exactly as written, in source order.
 - `summary`: tailored professional summary.
 - `experience`: one object per job in the default resume, in source order; never invent, merge or drop jobs; each with `role`, `company`, `timeframe`, and `bullets`.
 - `education`: objects with `degree`, `school`, and `timeframe` derived from the source.

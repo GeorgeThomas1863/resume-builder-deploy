@@ -128,7 +128,7 @@ describe("ported form", () => {
 
 describe("browser resume row", () => {
   it("reads locally, saves text, and shows RB success state without a request", async () => {
-    const resume = { fileName: "<resume>.docx", text: "Resume text", docxAuthor: null };
+    const resume = { fileName: "<resume>.docx", text: "Resume text", docxAuthor: null, personal: { name: "Pat Example", contact: [], otherContact: [] } };
     vi.mocked(readResumeFile).mockResolvedValue(resume);
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
@@ -163,7 +163,7 @@ describe("browser resume row", () => {
   });
 
   it("restores a saved filename on page load", () => {
-    vi.mocked(loadStoredResume).mockReturnValue({ fileName: "saved.pdf", text: "Saved text", docxAuthor: null });
+    vi.mocked(loadStoredResume).mockReturnValue({ fileName: "saved.pdf", text: "Saved text", docxAuthor: null, personal: { name: "Pat Example", contact: [], otherContact: [] } });
     restoreResumeUpload();
     expect(input("upload-status").textContent).toBe("✓ saved.pdf");
     expect(input("upload-button").textContent).toBe("Change Resume");
@@ -184,7 +184,7 @@ function input<T extends HTMLElement = HTMLElement>(id: string): T {
 }
 
 it("clears the previous resume when its replacement cannot be read", async () => {
-  vi.mocked(loadStoredResume).mockReturnValue({ fileName: "old.pdf", text: "Old resume", docxAuthor: null });
+  vi.mocked(loadStoredResume).mockReturnValue({ fileName: "old.pdf", text: "Old resume", docxAuthor: null, personal: { name: "Pat Example", contact: [], otherContact: [] } });
   restoreResumeUpload();
   vi.mocked(readResumeFile).mockRejectedValueOnce(new Error("Unreadable file"));
   await readSelectedResume(new File(["bad"], "new.pdf"));
@@ -199,10 +199,10 @@ it.each([false, true])("resets the file input after reading, failure=%s", async 
   Object.defineProperty(fileInput, "value", { configurable: true, writable: true, value: "C:/fakepath/resume.pdf" });
   const file = new File(["data"], "resume.pdf");
   vi.mocked(readResumeFile).mockRejectedValueOnce(new Error("Read failed"));
-  if (!failure) vi.mocked(readResumeFile).mockReset().mockResolvedValue({ fileName: file.name, text: "Resume", docxAuthor: null });
+  if (!failure) vi.mocked(readResumeFile).mockReset().mockResolvedValue({ fileName: file.name, text: "Resume", docxAuthor: null, personal: { name: "Pat Example", contact: [], otherContact: [] } });
   await readSelectedResume(file);
   expect(fileInput.value).toBe("");
-  vi.mocked(readResumeFile).mockResolvedValueOnce({ fileName: file.name, text: "Resume", docxAuthor: null });
+  vi.mocked(readResumeFile).mockResolvedValueOnce({ fileName: file.name, text: "Resume", docxAuthor: null, personal: { name: "Pat Example", contact: [], otherContact: [] } });
   Object.defineProperty(fileInput, "files", { value: [file] });
   fileInput.dispatchEvent(new Event("change", { bubbles: true }));
   await vi.waitFor(() => expect(input("upload-status").textContent).toContain(file.name));

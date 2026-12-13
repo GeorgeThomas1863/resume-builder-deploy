@@ -3,8 +3,10 @@ import "./media-styles.css";
 import { buildInputForm, initializeModelSelects } from "./form.ts";
 import { loadModelLineup } from "./model-select.ts";
 import { bindMainEvents, restoreResumeUpload } from "./events.ts";
+import { preloadPiiModel } from "./pii-model.ts";
 
 async function initializeMainPage(): Promise<void> {
+  preloadPiiModel();
   await loadModelLineup();
   appendInputForm();
   initializeModelSelects();

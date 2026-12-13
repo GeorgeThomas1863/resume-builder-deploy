@@ -1,19 +1,20 @@
 import { AlignmentType, BorderStyle, Document, LineRuleType, Packer, Paragraph, TabStopType, TextRun } from "docx";
 import type { IRunOptions } from "docx";
 import type { AiResume } from "../shared/resume-types.ts";
+import type { PersonalDetails } from "./personal-details.ts";
 
 const RIGHT_TAB = [{ type: TabStopType.RIGHT, position: 10800 }];
 
-export async function buildResumeDocx(resume: AiResume, verbose: boolean): Promise<Blob> {
-  return Packer.toBlob(buildDocument(buildParagraphs(resume, verbose)));
+export async function buildResumeDocx(resume: AiResume, personal: PersonalDetails, verbose: boolean): Promise<Blob> {
+  return Packer.toBlob(buildDocument(buildParagraphs(resume, personal, verbose)));
 }
 
 function buildDocument(children: Paragraph[]): Document {
   return new Document({ sections: [{ properties: { page: { margin: { top: 720, bottom: 720, left: 720, right: 720 } } }, children }] });
 }
 
-function buildParagraphs(resume: AiResume, verbose: boolean): Paragraph[] {
-  const paragraphs = buildHeader(resume);
+function buildParagraphs(resume: AiResume, personal: PersonalDetails, verbose: boolean): Paragraph[] {
+  const paragraphs = buildHeader(personal);
   pushHeading(paragraphs, "Summary", 0, 100);
   paragraphs.push(buildParagraph([buildRun(resume.summary)], 0, 120));
   pushSkills(paragraphs, resume.skills);
@@ -24,9 +25,9 @@ function buildParagraphs(resume: AiResume, verbose: boolean): Paragraph[] {
   return paragraphs;
 }
 
-function buildHeader(resume: AiResume): Paragraph[] {
-  const paragraphs = [new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 0, after: 0 }, children: [buildRun(resume.name, { bold: true, size: 32 })] })];
-  if (resume.contact?.length) paragraphs.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 0, after: 240 }, children: [buildRun(resume.contact.join("  |  "))] }));
+function buildHeader({ name, contact }: PersonalDetails): Paragraph[] {
+  const paragraphs = [new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 0, after: 0 }, children: [buildRun(name, { bold: true, size: 32 })] })];
+  if (contact.length) paragraphs.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 0, after: 240 }, children: [buildRun(contact.join("  |  "))] }));
   return paragraphs;
 }
 

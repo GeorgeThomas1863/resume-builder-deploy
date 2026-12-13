@@ -1,8 +1,6 @@
 import type { Provider } from "./models.ts";
 
 export interface AiResume {
-  name: string;
-  contact: string[];
   summary: string;
   experience: { role: string; company: string; timeframe: string; bullets: string[]; scope?: string }[];
   education: { degree: string; school: string; timeframe: string }[];

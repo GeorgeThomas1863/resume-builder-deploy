@@ -70,11 +70,9 @@ function findBuilderUserContent(messages: Message[]): string {
 export function buildBaseSchemaUpload(verbose = false): JsonSchema {
   return {
     type: "object",
-    required: [...(verbose ? ["headline"] : []), "name", "contact", "summary", "experience", "education", "skills", "targetCompany", "targetTitle"],
+    required: [...(verbose ? ["headline"] : []), "summary", "experience", "education", "skills", "targetCompany", "targetTitle"],
     properties: {
       ...(verbose ? { headline: { type: "string", description: "3–8 word headline mirroring the target job title" } } : {}),
-      name: { type: "string", description: "Candidate's full name" },
-      contact: { type: "array", items: { type: "string" }, description: "Every contact item from the resume header, copied exactly, in source order" },
       summary: { type: "string", description: "Tailored professional summary" },
       experience: buildExperienceSchema(verbose),
       education: { type: "array", items: buildObjectSchema({ degree: { type: "string" }, school: { type: "string" }, timeframe: { type: "string" } }) },

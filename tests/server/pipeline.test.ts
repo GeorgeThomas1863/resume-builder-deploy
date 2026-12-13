@@ -5,7 +5,7 @@ import { runSendToAI } from "../../src/server/ai.ts";
 import { generateResume } from "../../src/server/pipeline.ts";
 const send = vi.mocked(runSendToAI);
 const request: SubmitRequest = { resumeText: "PRIVATE_SUBMITTED_RESUME", jobInput: "PRIVATE_JOB", aiType: "local", modelType: "builder", screenerAiType: "chatgpt", screenerModelType: "screen", verbose: true };
-const draft = { name: "Jane Doe", contact: ["jane@example.test"], summary: "draft", experience: [], education: [], skills: [], targetCompany: "Acme", targetTitle: "Engineer" };
+const draft = { summary: "draft", experience: [], education: [], skills: [], targetCompany: "Acme", targetTitle: "Engineer" };
 beforeEach(() => {
   vi.resetAllMocks();
   for (const method of ["log", "warn", "error", "info", "debug"] as const) vi.spyOn(console, method).mockImplementation(() => {});
@@ -36,7 +36,7 @@ it("falls back by name on screener exceptions without logging echoed source", as
   await expect(generateResume(request)).resolves.toEqual(draft);
   expect(console.error).toHaveBeenCalledWith(expect.stringContaining("Resume screener pass failed; returning builder draft:"));
 });
-for (const output of ["not json", JSON.stringify(draft), JSON.stringify({ ...draft, audit: 3 }), JSON.stringify({ ...draft, contact: null, audit: "ok" })]) {
+for (const output of ["not json", JSON.stringify(draft), JSON.stringify({ ...draft, audit: 3 }), JSON.stringify({ ...draft, education: null, audit: "ok" })]) {
   it("falls back by name for invalid screener data: " + output, async () => {
     send.mockResolvedValueOnce(JSON.stringify(draft)).mockResolvedValueOnce(output);
     await expect(generateResume(request)).resolves.toEqual(draft);
@@ -56,7 +56,7 @@ it("propagates builder failures without logging their contents", async () => {
 });
 function buildInvalidDrafts(): string[] {
   const outputs: string[] = [];
-  for (const key of ["summary", "experience", "skills", "education", "contact", "name"]) outputs.push(JSON.stringify({ ...draft, [key]: null }));
+  for (const key of ["summary", "experience", "skills", "education"]) outputs.push(JSON.stringify({ ...draft, [key]: null }));
   return outputs;
 }
 

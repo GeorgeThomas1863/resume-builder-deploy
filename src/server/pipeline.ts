@@ -56,8 +56,8 @@ async function screenDraft(request: SubmitRequest, messages: Message[], draftTex
 function assertRequiredFields(value: unknown, context: string): asserts value is AiResume {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${context} returned invalid resume fields`);
   const resume = value as Record<string, unknown>;
-  if (typeof resume.summary !== "string" || typeof resume.name !== "string") throw new Error(`${context} returned invalid resume fields`);
-  for (const field of ["experience", "skills", "education", "contact"]) {
+  if (typeof resume.summary !== "string") throw new Error(`${context} returned invalid resume fields`);
+  for (const field of ["experience", "skills", "education"]) {
     if (!Array.isArray(resume[field])) throw new Error(`${context} returned invalid resume fields`);
   }
 }

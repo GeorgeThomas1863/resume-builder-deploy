@@ -1,6 +1,8 @@
 import type { Provider } from "../shared/models.ts";
 import type { AiResume, MetadataTemplate, SubmitRequest, SubmitResponse } from "../shared/resume-types.ts";
 import { loadStoredResume } from "./resume-input.ts";
+import { maskPersonalDetails, restorePersonalDetails } from "./personal-details.ts";
+import type { PersonalDetails, Placeholder } from "./personal-details.ts";
 import { buildResumeDocx } from "./resume-docx.ts";
 import { applyDocxMetadata, resolveEditingTime } from "./docx-metadata.ts";
 import type { EditingTime } from "./docx-metadata.ts";
@@ -9,7 +11,7 @@ import { downloadBlob } from "./download.ts";
 import { displayLoading, displayResult } from "./loading.ts";
 
 type AuthorChoice = { inject: boolean; docxAuthor: string | null };
-type Submission = { request: SubmitRequest; editingTime: EditingTime; author: AuthorChoice };
+type Submission = { request: SubmitRequest; editingTime: EditingTime; author: AuthorChoice; personal: PersonalDetails; placeholders: Placeholder[] };
 const EMPTY_METADATA_TEMPLATE: MetadataTemplate = { coreXml: null, appXml: null };
 let isSubmitting = false;
 
@@ -47,8 +49,10 @@ function readStoredSubmission(jobInput: string, editingTime: EditingTime): Submi
     alert("You forgot to upload a resume. Please upload a resume and try again.");
     return;
   }
+  const { personal } = storedResume;
   const author = { inject: readCheckbox("author-name-checkbox"), docxAuthor: storedResume.docxAuthor };
-  return { request: buildSubmitRequest(jobInput, storedResume.text), editingTime, author };
+  const masked = maskPersonalDetails(storedResume.text, personal);
+  return { request: buildSubmitRequest(jobInput, masked.text), editingTime, author, personal, placeholders: masked.placeholders };
 }
 
 function buildSubmitRequest(jobInput: string, resumeText: string): SubmitRequest {
@@ -66,7 +70,7 @@ function buildSubmitRequest(jobInput: string, resumeText: string): SubmitRequest
 async function generateAndDownloadResume(submission: Submission): Promise<void> {
   let resume: AiResume;
   try {
-    resume = await requestGeneratedResume(submission.request);
+    resume = restorePersonalDetails(await requestGeneratedResume(submission.request), submission.placeholders);
   } catch (error) {
     displayResult(readErrorMessage(error), false);
     return;
@@ -112,12 +116,12 @@ function readServerError(data: SubmitResponse | undefined, fallback: string): st
   return data && "error" in data && typeof data.error === "string" && data.error ? data.error : fallback;
 }
 
-async function buildAndDownloadResume(resume: AiResume, { request, editingTime, author }: Submission): Promise<string> {
-  const blob = await buildResumeDocx(resume, request.verbose);
+async function buildAndDownloadResume(resume: AiResume, { request, editingTime, author, personal }: Submission): Promise<string> {
+  const blob = await buildResumeDocx(resume, personal, request.verbose);
   const template = await fetchMetadataTemplate();
-  const authorName = pickAuthorName(author, resume.name);
+  const authorName = pickAuthorName(author, personal.name);
   const stampedBlob = await applyDocxMetadata(blob, { template, editingTime, authorName });
-  const fileName = buildResumeFileName(resume.targetCompany, resume.targetTitle, resume.name);
+  const fileName = buildResumeFileName(resume.targetCompany, resume.targetTitle, personal.name);
   downloadBlob(stampedBlob, fileName);
   return fileName;
 }

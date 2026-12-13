@@ -41,9 +41,9 @@ it.each(cases)("rejects %j with %s", async (patch, error) => {
 });
 it("returns the resume and defaults screener fields", async () => {
   const logs = [vi.spyOn(console, "log"), vi.spyOn(console, "warn"), vi.spyOn(console, "error")];
-  vi.mocked(generateResume).mockResolvedValueOnce({ name: "Test" } as never);
+  vi.mocked(generateResume).mockResolvedValueOnce({ summary: "Test" } as never);
   const response = await submit({});
-  expect(await response.json()).toEqual({ success: true, resume: { name: "Test" } });
+  expect(await response.json()).toEqual({ success: true, resume: { summary: "Test" } });
   expect(generateResume).toHaveBeenCalledWith({ ...valid, screenerAiType: valid.aiType, screenerModelType: valid.modelType });
   for (const log of logs) {
     expect(JSON.stringify(log.mock.calls)).not.toContain(valid.resumeText);

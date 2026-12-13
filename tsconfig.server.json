@@ -7,5 +7,5 @@
     "lib": ["esnext"],
     "types": ["node"]
   },
-  "include": ["src/server/**/*.ts", "src/shared/**/*.ts", "tests/server/**/*.ts", "tests/shared/**/*.ts", "tests/fixtures/**/*.ts", "*.config.ts"]
+  "include": ["src/server/**/*.ts", "src/shared/**/*.ts", "tests/server/**/*.ts", "tests/shared/**/*.ts", "tests/fixtures/**/*.ts", "scripts/**/*.ts", "*.config.ts"]
 }

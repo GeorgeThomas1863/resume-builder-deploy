@@ -7,6 +7,9 @@
     "node": ">=24"
   },
   "scripts": {
+    "fetch-model": "node scripts/fetch-pii-model.ts",
+    "predev": "npm run fetch-model",
+    "prebuild": "npm run fetch-model",
     "dev": "concurrently --kill-others \"vite build --watch\" \"node --watch --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/app.ts\"",
     "build": "vite build",
     "start": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/server/app.ts",
@@ -22,6 +25,7 @@
     "openai": "^7.74.0"
   },
   "devDependencies": {
+    "@newmean-ai/pii": "1.7.3",
     "@types/express": "^5.0.6",
     "@types/express-session": "^1.19.0",
     "@types/node": "^26.6.12",

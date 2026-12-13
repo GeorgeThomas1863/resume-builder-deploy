@@ -2,7 +2,7 @@
 
 Shared resume tailoring tool: a browser reads a DOCX or PDF, sends extracted text and a pasted job description through two AI passes, and downloads a tailored DOCX.
 
-**The server never receives or parses uploaded resume files.** Resume parsing, document generation, metadata stamping and downloads belong in the browser. Never store resumes or generated documents on the server. Contact details go to the AI unchanged.
+**The server never receives or parses uploaded resume files.** Resume parsing, document generation, metadata stamping and downloads belong in the browser. Never store resumes or generated documents on the server. The browser swaps the name and contact details for placeholders before sending the text, so neither the server nor the AI sees them, and puts them back into the finished document.
 
 Keep changes and replies concise. Do not commit, push, or rewrite Git history; the user owns all commits. Never read or print `.env*` or other secret files without explicit permission.
 
@@ -11,7 +11,7 @@ Keep changes and replies concise. Do not commit, push, or rewrite Git history; t
 - Node 24+, TypeScript ES modules, Express 5, express-session.
 - Plain TypeScript browser UI, bundled by Vite; no framework.
 - OpenAI, Anthropic and local OpenAI-compatible providers.
-- Browser libraries: mammoth, pdf.js, docx and JSZip. The server also uses JSZip to read the owner's metadata template.
+- Browser libraries: mammoth, pdf.js, docx, JSZip and `@newmean-ai/pii` (on-device personal-details model, pinned to 1.7.3). The server also uses JSZip to read the owner's metadata template.
 - TypeScript checks and Vitest; jsdom for client tests. No database.
 
 ## Commands
@@ -20,6 +20,7 @@ Keep changes and replies concise. Do not commit, push, or rewrite Git history; t
 npm ci
 npm run dev       # Watch the client build and restart the server on changes
 npm run build     # Vite client build into dist/client
+npm run fetch-model # Download/verify the PII model files (runs automatically before dev and build)
 npm run start     # Run the TypeScript server directly with Node 24
 npm run typecheck # Check client and server TypeScript; no emitted server JS
 npm run test      # Vitest once
@@ -58,6 +59,8 @@ src/client/
   main.ts, auth.ts, error.ts   Page entry points
   api.ts                JSON fetch helper
   resume-input.ts       File checks, extraction and 24-hour localStorage cache
+  personal-details.ts   Detect name/contact details, swap them for placeholders, restore them
+  pii-model.ts          Load the on-device personal-details model and list what it finds
   resume-docx.ts        Word document layout
   docx-metadata.ts      Dates, editing time and author replacement
   filename.ts           Download filename
@@ -66,7 +69,9 @@ src/client/
   update-models.ts, model-select.ts   UI and request flow
   styles.css, media-styles.css       Styling
   public/images/        Static images
+  public/models/pii-medium/   Self-hosted model files; git-ignored, downloaded by scripts/fetch-pii-model.ts
 prompts/                Classic/verbose builder and screener prompts
+scripts/fetch-pii-model.ts   Download the model release the installed package pins, checked against its SHA-256 values
 tests/                  Server/client tests and synthetic fixtures
 vite.config.ts          Multi-page build, root src/client, output dist/client
 vitest.config.ts         Test environments
@@ -76,7 +81,8 @@ Dockerfile, docker-compose.yml, .dockerignore   Container deployment
 
 ## Data flow and routes
 
-1. Browser validates and extracts a selected DOCX/PDF. It keeps text and filename in localStorage for 24 hours; Delete Resume clears them. Scanned PDFs have no text support.
+1. Browser validates and extracts a selected DOCX/PDF. It keeps text, filename and automatically detected personal details (name and contact items, found by rules plus the on-device model) in localStorage for 24 hours; Delete Resume clears them. Scanned PDFs have no text support.
+   Before sending, the browser replaces the name, last name and every contact item (plus any email, phone or link found anywhere) with `[NAME]`, `[LAST_NAME]` and `[CONTACT_n]`. The AI returns no name or contact fields; the browser restores placeholders in its reply and builds the header from its own copy.
 2. Browser sends JSON containing `resumeText`, pasted `jobInput` and AI options to `POST /submit`. The server validates a maximum 1 MB JSON body, runs builder then screener, and returns `{ success: true, resume }`. Screener failure falls back to the valid builder draft. Never log request bodies or resume text.
 3. Browser builds the DOCX, fetches template XML, stamps metadata and author, constructs the filename and downloads a Blob. All jobs and education entries render; there is no fixed job count.
 
@@ -127,7 +133,7 @@ docker compose down           # Preserve the lineup volume
 
 Compose publishes only `127.0.0.1:${PORT}` and injects `.env` plus optional `.env.local`; the container command uses no env-file flags. Keep the interpolated host/container `PORT` aligned with the service's effective `PORT`, including any shell or `.env.local` overrides.
 
-The two-stage `node:24-slim` image builds the client, installs only production runtime dependencies and runs server `.ts` directly as `node`. Any library imported by server code, including JSZip for the template reader, must be in production dependencies.
+The two-stage `node:24-slim` image builds the client (its `prebuild` step downloads the PII model from Hugging Face, so the build needs internet access), installs only production runtime dependencies and runs server `.ts` directly as `node`. Any library imported by server code, including JSZip for the template reader, must be in production dependencies.
 
 The named `lineup-data` volume mounts at `/data`, owned by `node`, and persists only the updated model lineup. `docker compose down -v` deletes it. Resume files never belong there. JSON logs rotate at 10 MB with three files retained.
 
@@ -138,4 +144,5 @@ The named `lineup-data` volume mounts at `/data`, owned by `node`, and persists 
 - Sessions and auth rate-limit counters live in memory. Restarting logs everyone out and resets counters. There is no persistent session store.
 - Model lists and defaults live only in `src/shared/models.ts`. Persisted lineup updates override fallbacks; do not duplicate model lists elsewhere.
 - Template XML loads once at startup; restart after changing the template. An absent/unreadable template yields null XML fields and does not block downloads.
+- The PII model files are not in git. `predev` and `prebuild` fetch the release the installed `@newmean-ai/pii` pins, so upgrading the package fetches matching files on the next dev or build. Missing or mismatched files make uploads fall back to rules only (logged as a browser console warning).
 - No prebuilt mode, hidden text, server-side resume storage, job-link fetching, OCR or output format besides DOCX.

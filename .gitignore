@@ -26,6 +26,8 @@ todo.txt
 
 node_modules/
 dist/
+# Downloaded by scripts/fetch-pii-model.ts before dev and build
+src/client/public/models/
 docs/*
 .Codex/.tmp/
 .Codex/.pics/

@@ -4,10 +4,13 @@ import type mammoth from "mammoth";
 import type { TextContent } from "pdfjs-dist/types/src/display/api.d.ts";
 import JSZip from "jszip";
 import { MAX_UPLOAD_BYTES, STORED_RESUME_TTL_MS } from "../shared/models.ts";
+import { detectPersonalDetails, type PersonalDetails } from "./personal-details.ts";
+import { findPiiMatches } from "./pii-model.ts";
 
 export const STORED_RESUME_KEY = "resume-builder.resume";
 // docxAuthor: the Word file's last editor, else its author; null for PDFs or when the file names nobody
-type ResumeInput = { fileName: string; text: string; docxAuthor: string | null };
+// personal: the detected name and contact details, kept in the browser and swapped for placeholders before the AI sees the text
+type ResumeInput = { fileName: string; text: string; docxAuthor: string | null; personal: PersonalDetails };
 type PdfLoader = () => Promise<typeof import("pdfjs-dist")>;
 // The docx library writes this when no author is given; it names no one
 const DOCX_LIBRARY_PLACEHOLDER_AUTHOR = "Un-named";
@@ -20,11 +23,11 @@ export async function readResumeFile(file: File, loadPdf: PdfLoader = loadBrowse
   const extension = checkFileSignature(file.name, arrayBuffer);
   const text = await extractResumeText(extension, arrayBuffer, loadPdf);
   const docxAuthor = extension === "docx" ? await readDocxAuthor(arrayBuffer) : null;
-  return buildResumeInput(file.name, text, docxAuthor);
+  return await buildResumeInput(file.name, text, docxAuthor);
 }
 
-export function saveStoredResume({ fileName, text, docxAuthor }: ResumeInput): void {
-  localStorage.setItem(STORED_RESUME_KEY, JSON.stringify({ fileName, text, docxAuthor, savedAt: Date.now() }));
+export function saveStoredResume({ fileName, text, docxAuthor, personal }: ResumeInput): void {
+  localStorage.setItem(STORED_RESUME_KEY, JSON.stringify({ fileName, text, docxAuthor, personal, savedAt: Date.now() }));
 }
 
 export function loadStoredResume(): ResumeInput | undefined {
@@ -109,10 +112,11 @@ async function loadBrowserPdf(): Promise<typeof import("pdfjs-dist")> {
   return pdf;
 }
 
-function buildResumeInput(fileName: string, text: string, docxAuthor: string | null): ResumeInput {
+async function buildResumeInput(fileName: string, text: string, docxAuthor: string | null): Promise<ResumeInput> {
   const trimmed = text.trim();
   if (!trimmed) throw new Error("No text found in this file");
-  return { fileName, text: trimmed, docxAuthor };
+  const personal = detectPersonalDetails(trimmed, await findPiiMatches(trimmed));
+  return { fileName, text: trimmed, docxAuthor, personal };
 }
 
 function parseStoredResume(stored: string): ResumeInput | undefined {
@@ -130,5 +134,22 @@ function parseStoredResume(stored: string): ResumeInput | undefined {
   if (age < 0 || age >= STORED_RESUME_TTL_MS) return undefined;
   // Entries saved before the author was recorded have no docxAuthor; they fall back to the resume's name
   const docxAuthor = "docxAuthor" in value && typeof value.docxAuthor === "string" ? value.docxAuthor : null;
-  return { fileName: value.fileName, text: value.text, docxAuthor };
+  // Entries saved before personal details were kept have none; detect them again from the text, by the rules alone
+  const personal = "personal" in value && isPersonalDetails(value.personal) ? value.personal : detectPersonalDetails(value.text, []);
+  return { fileName: value.fileName, text: value.text, docxAuthor, personal };
+}
+
+function isPersonalDetails(value: unknown): value is PersonalDetails {
+  if (typeof value !== "object" || value === null) return false;
+  if (!("name" in value) || typeof value.name !== "string") return false;
+  if (!("contact" in value) || !isStringArray(value.contact)) return false;
+  return "otherContact" in value && isStringArray(value.otherContact);
+}
+
+function isStringArray(value: unknown): value is string[] {
+  if (!Array.isArray(value)) return false;
+  for (const item of value) {
+    if (typeof item !== "string") return false;
+  }
+  return true;
 }

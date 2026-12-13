@@ -3,15 +3,18 @@ import { Blob as NodeBlob } from "node:buffer";
 import JSZip from "jszip";
 import { buildResumeDocx } from "../../src/client/resume-docx.ts";
 import type { AiResume } from "../../src/shared/resume-types.ts";
+import type { PersonalDetails } from "../../src/client/personal-details.ts";
 
 vi.stubGlobal("Blob", NodeBlob);
 afterEach(() => vi.restoreAllMocks());
+
+const PERSONAL: PersonalDetails = { name: "Ana Doe", contact: ["a@example.com", "City"], otherContact: [] };
 
 it("renders all jobs, degrees, contacts, rules and original typography", async () => {
   const resume = buildResume();
   const xml = await readDocument(resume, false);
   expect(xml.querySelectorAll("sectPr pgMar")[0]?.getAttribute("w:top")).toBe("720");
-  expect(findParagraph(xml, resume.contact.join("  |  "))).toBeDefined();
+  expect(findParagraph(xml, "a@example.com  |  City")).toBeDefined();
   for (let i = 0; i < 9; i++) expect(findParagraph(xml, ` - Role${i}, Company\t2020`)).toBeDefined();
   for (let i = 0; i < 3; i++) expect(findParagraph(xml, `School${i}, Degree\t2010`)).toBeDefined();
   expect(xml.querySelectorAll("pBdr bottom")).toHaveLength(8);
@@ -35,10 +38,9 @@ it("adds only trimmed nonempty verbose scopes between header and bullets", async
 
 it("omits empty contact and tolerates missing fields without undefined text", async () => {
   const resume = buildResume();
-  resume.contact = [];
   resume.experience = [{} as AiResume["experience"][number]];
   resume.education = [{} as AiResume["education"][number]];
-  const xml = await readDocument(resume, true);
+  const xml = await readDocument(resume, true, { name: "Ana Doe", contact: [], otherContact: [] });
   expect(findParagraph(xml, "a@example.com  |  City")).toBeUndefined();
   expect(xml.querySelectorAll("jc")).toHaveLength(1);
   expect(xml.documentElement.textContent).not.toContain("undefined");
@@ -52,14 +54,14 @@ it("matches classic and verbose layouts when scopes are absent", async () => {
 });
 
 function buildResume(): AiResume {
-  const resume: AiResume = { name: "Ana Doe", contact: ["a@example.com", "City"], summary: "Summary text", skills: [{ category: "Tools", items: ["Git", "Excel"] }], experience: [], education: [], targetCompany: "", targetTitle: "", headline: "HIDDEN_HEADLINE" };
+  const resume: AiResume = { summary: "Summary text", skills: [{ category: "Tools", items: ["Git", "Excel"] }], experience: [], education: [], targetCompany: "", targetTitle: "", headline: "HIDDEN_HEADLINE" };
   for (let i = 0; i < 9; i++) resume.experience.push({ role: `Role${i}`, company: "Company", timeframe: "2020", bullets: ["Did work"], scope: i === 0 ? "  Scope  " : " " });
   for (let i = 0; i < 3; i++) resume.education.push({ school: `School${i}`, degree: "Degree", timeframe: "2010" });
   return resume;
 }
 
-async function readDocument(resume: AiResume, verbose: boolean): Promise<XMLDocument> {
-  const zip = await JSZip.loadAsync(await (await buildResumeDocx(resume, verbose)).arrayBuffer());
+async function readDocument(resume: AiResume, verbose: boolean, personal = PERSONAL): Promise<XMLDocument> {
+  const zip = await JSZip.loadAsync(await (await buildResumeDocx(resume, personal, verbose)).arrayBuffer());
   return new DOMParser().parseFromString(await zip.file("word/document.xml")!.async("string"), "application/xml");
 }
 
