@@ -16,7 +16,7 @@ export function buildInputForm(): HTMLElement {
 export function buildAuthForm(): HTMLElement {
   const wrapper = createElement("ul", "auth-form-wrapper");
   const passwordRow = createElement("li", "auth-pw-list-item");
-  const label = buildLabel("auth-pw-input", "Welcome to the Resume Prettifier");
+  const label = buildLabel("auth-pw-input", "Welcome to the Resume Builder");
   label.id = "auth-label";
   label.className = "";
   const passwordWrapper = createElement("div", "", "password-input-wrapper");
